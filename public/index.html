@@ -56,21 +56,33 @@ function checkout(){if(!cart.length&&selected)cart=[{product:selected,qty:1,colo
 function openAccount(){openDrawer(words[locale].account,'<button class="primary" style="width:100%;margin:8px 0" onclick="location.href=\'/login.html\'">Sign in</button><button class="chip" style="width:100%" onclick="location.href=\'/register.html\'">Create account</button><button class="chip" style="width:100%;margin-top:8px" onclick="location.href=\'/tracking.html\'">Guest order lookup</button>')}
 function likeProduct(id){const p=demoProducts.find(x=>x.id===id);p.likes++;event.currentTarget.textContent='♥'}
 document.getElementById('locale').addEventListener('change',e=>{locale=e.target.value;currency={ko:'KRW',en:'USD',th:'THB',vi:'VND',zh:'CNY'}[locale];render()});
+async function resolveProductImage(source){
+  if(!source) return 'https://images.unsplash.com/photo-1490481651871-ab68de25d43d?w=900';
+  try{
+    const u=new URL(source,location.origin);
+    if(u.hostname==='photo.yupoo.com') return u.href;
+    if(u.hostname==='koreafactory.x.yupoo.com' && /^\\/\\d+$/.test(u.pathname)){
+      const r=await fetch('/api/yupoo/resolve-image?url='+encodeURIComponent(u.href));
+      if(r.ok){const d=await r.json();if(d.image_url)return d.image_url;}
+    }
+  }catch(e){console.warn('Image URL resolution failed',e);}
+  return source;
+}
 async function loadCatalogFromApi(){
   try {
     const res = await fetch('/api/products?locale='+encodeURIComponent(locale)+'&limit=100');
     if (!res.ok) return;
     const payload = await res.json();
     if (!Array.isArray(payload.items) || !payload.items.length) return;
-    const mapped = payload.items.map(row => ({
+    const mapped = await Promise.all(payload.items.map(async row => ({
       id: row.id,
       name: row.name || row.slug,
       cat: row.category_name || row.category_slug || 'All',
       price: row.price_cny == null ? null : Number(row.price_cny),
       old: row.discount_price_cny ? Number(row.sale_price_cny) : null,
       likes: Number(row.likes_count || 0),
-      img: row.image_url || 'https://images.unsplash.com/photo-1490481651871-ab68de25d43d?w=900'
-    }));
+      img: await resolveProductImage(row.image_url)
+    })));
     demoProducts.splice(0, demoProducts.length, ...mapped);
     activeCat='All';
     render();
