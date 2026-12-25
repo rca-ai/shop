@@ -65,7 +65,7 @@ async function loadCatalogFromApi(){
     const mapped = payload.items.map(row => ({
       id: row.id,
       name: row.name || row.slug,
-      cat: row.category_slug || 'All',
+      cat: row.category_name || row.category_slug || 'All',
       price: Number(row.price_cny || row.sale_price_cny || 0),
       old: row.discount_price_cny ? Number(row.sale_price_cny) : null,
       likes: Number(row.likes_count || 0),
