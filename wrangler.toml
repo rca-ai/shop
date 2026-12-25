@@ -11,9 +11,10 @@ not_found_handling = "single-page-application"
 [[d1_databases]]
 binding = "DB"
 database_name = "shop-db"
+database_id = "40efdb86-26b4-4f8c-a6c4-702c499cc8e6"
 migrations_dir = "migrations"
 
 [vars]
 SHOP_DEFAULT_LOCALE = "ko"
 SHOP_BASE_CURRENCY = "CNY"
-SUPPORTED_LOCALES = "ko,en,th,vi,zh"
+SUPPORTED_LOCALES = "ko,en,th,vi"
