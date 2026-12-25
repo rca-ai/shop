@@ -56,7 +56,30 @@ function checkout(){if(!cart.length&&selected)cart=[{product:selected,qty:1,colo
 function openAccount(){openDrawer(words[locale].account,'<button class="primary" style="width:100%;margin:8px 0" onclick="location.href=\'/login.html\'">Sign in</button><button class="chip" style="width:100%" onclick="location.href=\'/register.html\'">Create account</button><button class="chip" style="width:100%;margin-top:8px" onclick="location.href=\'/tracking.html\'">Guest order lookup</button>')}
 function likeProduct(id){const p=demoProducts.find(x=>x.id===id);p.likes++;event.currentTarget.textContent='♥'}
 document.getElementById('locale').addEventListener('change',e=>{locale=e.target.value;currency={ko:'KRW',en:'USD',th:'THB',vi:'VND',zh:'CNY'}[locale];render()});
+async function loadCatalogFromApi(){
+  try {
+    const res = await fetch('/api/products?locale='+encodeURIComponent(locale)+'&limit=50');
+    if (!res.ok) return;
+    const payload = await res.json();
+    if (!Array.isArray(payload.items) || !payload.items.length) return;
+    const mapped = payload.items.map(row => ({
+      id: row.id,
+      name: row.name || row.slug,
+      cat: row.category_slug || 'All',
+      price: Number(row.price_cny || row.sale_price_cny || 0),
+      old: row.discount_price_cny ? Number(row.sale_price_cny) : null,
+      likes: Number(row.likes_count || 0),
+      img: row.image_url || 'https://images.unsplash.com/photo-1490481651871-ab68de25d43d?w=900'
+    }));
+    demoProducts.splice(0, demoProducts.length, ...mapped);
+    activeCat='All';
+    render();
+  } catch (error) {
+    console.warn('Catalog API unavailable; showing sample catalog.', error);
+  }
+}
 render();
+loadCatalogFromApi();
 </script>
 </body>
 </html>
