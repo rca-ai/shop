@@ -79,3 +79,30 @@ function parseI18n(value, locale) {
     return "";
   }
 }
+
+function cookieValue(cookie,name){const item=cookie.split(";").map(x=>x.trim()).find(x=>x.startsWith(name+"="));return item?item.slice(name.length+1):"";}
+function randomToken(){const b=crypto.getRandomValues(new Uint8Array(32));return btoa(String.fromCharCode(...b)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");}
+function b64u(bytes){return btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");}
+function unb64u(s){const t=s.replace(/-/g,"+").replace(/_/g,"/");return Uint8Array.from(atob(t+"=".repeat((4-t.length%4)%4)),c=>c.charCodeAt(0));}
+async function sha256(value){return b64u(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value)));}
+async function hashPassword(password){
+  const salt=crypto.getRandomValues(new Uint8Array(16));
+  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(password),"PBKDF2",false,["deriveBits"]);
+  const bits=await crypto.subtle.deriveBits({name:"PBKDF2",salt,iterations:310000,hash:"SHA-256"},key,256);
+  return "pbkdf2$310000$"+b64u(salt)+"$"+b64u(bits);
+}
+async function verifyPassword(password,stored){
+  try{
+    const [scheme,iterations,salt,expected]=stored.split("$");
+    if(scheme!=="pbkdf2"||!iterations||!salt||!expected)return false;
+    const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(password),"PBKDF2",false,["deriveBits"]);
+    const bits=new Uint8Array(await crypto.subtle.deriveBits({name:"PBKDF2",salt:unb64u(salt),iterations:Number(iterations),hash:"SHA-256"},key,256));
+    const actual=unb64u(expected);if(actual.length!==bits.length)return false;
+    let diff=0;for(let i=0;i<bits.length;i++)diff|=bits[i]^actual[i];return diff===0;
+  }catch{return false;}
+}
+async function getAdmin(request,env){
+  const token=cookieValue(request.headers.get("Cookie")||"","shop_admin");if(!token)return null;
+  const hash=await sha256(token);
+  return await env.DB.prepare("SELECT u.id,u.email,u.password_hash,u.must_change_password FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.role='admin' LIMIT 1").bind(hash,new Date().toISOString()).first();
+}
