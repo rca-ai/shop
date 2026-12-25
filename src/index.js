@@ -60,10 +60,46 @@ export default {
       return json({ items: (result.results || []).map(row => ({ ...row, name: parseI18n(row.name_i18n_json, locale), category_name: parseI18n(row.category_name_i18n_json, locale) })) });
     }
 
-    // All write, authentication, checkout and administrator routes are intentionally
-    // closed until secure auth, CSRF/origin checks, validation and mail delivery are configured.
-    if (path.startsWith("/api/admin") || path.startsWith("/api/auth") || path.startsWith("/api/orders") || path.startsWith("/api/payments") || path.startsWith("/api/shipping")) {
-      return json({ error: "not_configured", message: "This endpoint is disabled until production security and service configuration is complete." }, 503);
+    if (path === "/api/admin/login" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const email = String(body.email || "").trim().toLowerCase();
+      const password = String(body.password || "");
+      let admin = await env.DB.prepare("SELECT id,email,password_hash,role,must_change_password FROM users WHERE email=? AND role='admin' LIMIT 1").bind(email).first();
+      if (!admin && env.ADMIN_EMAIL && env.ADMIN_PASSWORD_HASH && email === String(env.ADMIN_EMAIL).trim().toLowerCase() && await verifyPassword(password, env.ADMIN_PASSWORD_HASH)) {
+        const id = crypto.randomUUID();
+        await env.DB.prepare("INSERT INTO users (id,email,password_hash,name,role,must_change_password) VALUES (?,?,?,'Store Administrator','admin',1)").bind(id,email,env.ADMIN_PASSWORD_HASH).run();
+        admin = {id,email,password_hash:env.ADMIN_PASSWORD_HASH,role:"admin",must_change_password:1};
+      }
+      if (!admin || !(await verifyPassword(password, admin.password_hash))) return json({ error: "invalid_credentials" }, 401);
+      const token = randomToken();
+      const tokenHash = await sha256(token);
+      const expires = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString();
+      await env.DB.prepare("INSERT INTO sessions (id,user_id,token_hash,expires_at) VALUES (?,?,?,?)").bind(crypto.randomUUID(),admin.id,tokenHash,expires).run();
+      return new Response(JSON.stringify({ ok:true, must_change_password:!!admin.must_change_password }), {status:200,headers:{...JSON_HEADERS,"set-cookie":"shop_admin="+token+"; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=28800"}});
+    }
+    if (path === "/api/admin/me" && request.method === "GET") {
+      const admin = await getAdmin(request,env);
+      if (!admin) return json({error:"unauthorized"},401);
+      return json({ok:true,email:admin.email,must_change_password:!!admin.must_change_password});
+    }
+    if (path === "/api/admin/change-password" && request.method === "POST") {
+      const admin = await getAdmin(request,env);
+      if (!admin) return json({error:"unauthorized"},401);
+      const body = await request.json().catch(() => ({}));
+      if (!(await verifyPassword(String(body.current_password||""),admin.password_hash))) return json({error:"current_password_incorrect"},400);
+      const next=String(body.new_password||"");
+      if(next.length<12) return json({error:"password_too_short",message:"Use at least 12 characters."},400);
+      await env.DB.prepare("UPDATE users SET password_hash=?,must_change_password=0,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(await hashPassword(next),admin.id).run();
+      return json({ok:true});
+    }
+    if (path === "/api/admin/logout" && request.method === "POST") {
+      const token=cookieValue(request.headers.get("Cookie")||"","shop_admin");
+      if(token) await env.DB.prepare("DELETE FROM sessions WHERE token_hash=?").bind(await sha256(token)).run();
+      return new Response(JSON.stringify({ok:true}),{status:200,headers:{...JSON_HEADERS,"set-cookie":"shop_admin=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0"}});
+    }
+    if (path.startsWith("/api/admin")) return json({error:"not_found"},404);
+    if (path.startsWith("/api/auth") || path.startsWith("/api/orders") || path.startsWith("/api/payments") || path.startsWith("/api/shipping")) {
+      return json({ error: "not_configured", message: "This endpoint is disabled until its production service is configured." }, 503);
     }
 
     if (path.startsWith("/api/")) return json({ error: "not_found" }, 404);
