@@ -26,7 +26,7 @@ Global mobile-first storefront built for Cloudflare Workers + D1. This repositor
 5. The Wrangler configuration declares D1 binding `DB` without a fixed database ID so Cloudflare can automatically provision it. No R2 bucket is required.
 6. Subsequent pushes to the connected `main` branch deploy automatically.
 
-The deploy script deploys the Worker first so the D1 resource can be provisioned, then applies the remote migrations to binding `DB`.
+The deploy script applies pending remote D1 migrations to binding `DB` and then deploys the Worker. In Cloudflare's Git build settings, set the deploy command to `npm run deploy` once. After the GitHub repository is connected, each push to the configured production branch (`main`) triggers a deployment automatically; no manual deploy request is needed for normal code updates.
 
 ## Configuration
 - D1 binding: `DB`; logical database name: `shop-db`
