@@ -47,7 +47,7 @@ export default {
       const limit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit")) || 24));
       const offset = Math.max(0, Number(url.searchParams.get("offset")) || 0);
       const category = url.searchParams.get("category");
-      let query = `SELECT p.id,p.slug,p.name_i18n_json,p.summary_i18n_json,p.sale_price_cny,p.discount_price_cny,p.show_sale_price,p.show_discount_price,
+      let query = `SELECT p.id,p.slug,p.name_i18n_json,p.summary_i18n_json,p.description_html,p.supplier_price_cny,p.sale_price_cny,p.discount_price_cny,p.show_sale_price,p.show_discount_price,
         CASE WHEN p.show_discount_price=1 AND p.discount_price_cny IS NOT NULL THEN p.discount_price_cny ELSE p.sale_price_cny END AS price_cny,
         p.sales_count,p.likes_count,c.slug AS category_slug,c.name_i18n_json AS category_name_i18n_json,
         (SELECT image_url FROM product_images i WHERE i.product_id=p.id ORDER BY i.is_primary DESC,i.sort_order LIMIT 1) AS image_url,
