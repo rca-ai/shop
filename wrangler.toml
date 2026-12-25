@@ -14,10 +14,6 @@ database_name = "shop-db"
 database_id = "00000000000000000000000000000000"
 migrations_dir = "migrations"
 
-[[r2_buckets]]
-binding = "MEDIA"
-bucket_name = "shop-storage"
-
 [vars]
 SHOP_DEFAULT_LOCALE = "ko"
 SHOP_BASE_CURRENCY = "CNY"
