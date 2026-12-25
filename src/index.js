@@ -64,11 +64,11 @@ export default {
       const source = url.searchParams.get("url") || "";
       let sourceUrl;
       try { sourceUrl = new URL(source); } catch { return json({error:"invalid_source_url"},400); }
-      if (sourceUrl.hostname !== "koreafactory.x.yupoo.com" || !/^\/\d+$/.test(sourceUrl.pathname)) return json({error:"unsupported_source_url"},400);
+      if (sourceUrl.hostname !== "koreafactory.x.yupoo.com" || !new RegExp("^/[0-9]+$").test(sourceUrl.pathname)) return json({error:"unsupported_source_url"},400);
       const upstream = await fetch(sourceUrl.toString(), {headers:{"user-agent":"Mozilla/5.0","accept":"text/html"}});
       if (!upstream.ok) return json({error:"source_unavailable",status:upstream.status},502);
       const html = await upstream.text();
-      const candidates = [...html.matchAll(/https?:\/\/photo\.yupoo\.com\/koreafactory\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\.(?:jpg|jpeg|png|webp)/gi)].map(m=>m[0]);
+      const candidates = [...html.matchAll(/https?:[^"'\\s<>]+/g)].map(m=>m[0].replaceAll("&amp;","&")).filter(x=>x.startsWith("https://photo.yupoo.com/koreafactory/") && /\.(?:jpg|jpeg|png|webp)(?:[?#].*)?$/i.test(x));
       const direct = candidates.find(x=>!x.includes("/square.")) || null;
       if (!direct) return json({error:"image_not_found"},404);
       return json({image_url:direct});
