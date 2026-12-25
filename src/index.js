@@ -68,7 +68,7 @@ export default {
       const upstream = await fetch(sourceUrl.toString(), {headers:{"user-agent":"Mozilla/5.0","accept":"text/html"}});
       if (!upstream.ok) return json({error:"source_unavailable",status:upstream.status},502);
       const html = await upstream.text();
-      const candidates = [...html.matchAll(/https?:[^"'\\s<>]+/g)].map(m=>m[0].replaceAll("&amp;","&")).filter(x=>x.startsWith("https://photo.yupoo.com/koreafactory/") && /\.(?:jpg|jpeg|png|webp)(?:[?#].*)?$/i.test(x));
+      const candidates = [...html.matchAll(/https?:[^"' <>]+/g)].map(m=>m[0].replaceAll("&amp;","&")).filter(x=>x.startsWith("https://photo.yupoo.com/koreafactory/") && /\.(?:jpg|jpeg|png|webp)(?:[?#].*)?$/i.test(x));
       const direct = candidates.find(x=>!x.includes("/square.")) || null;
       if (!direct) return json({error:"image_not_found"},404);
       return json({image_url:direct});
