@@ -104,7 +104,7 @@ export default {
       const email = String(body.email || "").trim().toLowerCase();
       const name = String(body.name || "").trim().slice(0,120);
       const password = String(body.password || "");
-      if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return json({error:"invalid_email"},400);
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({error:"invalid_email",message:"Please enter a valid email address."},400);
       if (password.length < 6 || password.length > 128) return json({error:"password_length",message:"Password must be at least 6 characters."},400);
       if (!env.EMAIL || typeof env.EMAIL.send !== "function") return json({error:"email_service_not_configured",message:"Email delivery is not configured yet."},503);
       let user = await env.DB.prepare("SELECT id,email,email_verified_at FROM users WHERE email=? LIMIT 1").bind(email).first();
@@ -141,7 +141,7 @@ export default {
       const body = await request.json().catch(() => ({}));
       const email = String(body.email || "").trim().toLowerCase();
       const code = String(body.code || "").trim();
-      if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || !/^\\d{6}$/.test(code)) return json({error:"invalid_code"},400);
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !/^\d{6}$/.test(code)) return json({error:"invalid_code"},400);
       const user = await env.DB.prepare("SELECT id,email_verified_at FROM users WHERE email=? AND role='customer' LIMIT 1").bind(email).first();
       if (!user) return json({error:"invalid_code"},400);
       if (user.email_verified_at) return json({ok:true,verified:true});
