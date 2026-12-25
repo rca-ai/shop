@@ -119,7 +119,10 @@ export default {
         }
         await env.DB.prepare("INSERT OR IGNORE INTO shop_settings (key,value) VALUES ('admin_bootstrap_completed','1')").run();
       }
-      if (!admin || !(await verifyPassword(password, admin.password_hash))) return json({ error: "invalid_credentials" }, 401);
+      if (!admin || !(await verifyPassword(password, admin.password_hash))) {
+        const detail = !configuredEmail ? "admin_email_not_configured" : email !== configuredEmail ? "admin_email_secret_mismatch" : !configuredHash ? "admin_password_hash_missing" : "admin_password_hash_mismatch";
+        return json({ error: "invalid_credentials", detail }, 401);
+      }
       const token = randomToken();
       const tokenHash = await sha256(token);
       const expires = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString();
