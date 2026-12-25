@@ -79,7 +79,7 @@ export default {
         const email = String(env.ADMIN_EMAIL || "").trim().toLowerCase();
         const hash = String(env.ADMIN_PASSWORD_HASH || "").trim();
         const row = await env.DB.prepare("SELECT id,must_change_password FROM users WHERE email=? AND role='admin' LIMIT 1").bind("guidrthai@gmail.com").first();
-        return json({ok:true,configured_email_matches:email==="guidrthai@gmail.com",hash_present:!!hash,hash_format_valid:/^pbkdf2\\$310000\\$[A-Za-z0-9_-]+\\$[A-Za-z0-9_-]+$/.test(hash),admin_record_exists:!!row,admin_must_change_password:row?!!row.must_change_password:null});
+        return json({ok:true,configured_email_matches:email==="guidrthai@gmail.com",hash_present:!!hash,hash_format_valid:hash.startsWith("pbkdf2$310000$") && hash.split("$").length===4,admin_record_exists:!!row,admin_must_change_password:row?!!row.must_change_password:null});
       } catch (error) {
         return json({ok:false,diagnostic_error:String(error.message||error)});
       }
