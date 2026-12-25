@@ -1,5 +1,9 @@
 # SHOP
 
+[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/rca-ai/shop)
+
+> Cloudflare deployment is initiated by the account owner. The deploy flow provisions the configured D1/R2 resources where supported, then publishes the Worker. Review the resource names and permissions before confirming.
+
 Global mobile-first storefront built for Cloudflare Workers + D1 + R2.
 
 ## v1.00 foundation
@@ -25,7 +29,9 @@ Global mobile-first storefront built for Cloudflare Workers + D1 + R2.
 4. Run: `npm run dev`
 
 ## Deployment
-Configure Cloudflare resources and secrets, then:
+**Fastest preview:** use the Deploy to Cloudflare button above and authorize your Cloudflare account. Confirm the Worker name `shop`, D1 database `shop-db`, and R2 bucket `shop-storage` during resource provisioning. Cloudflare Workers Builds can also connect this repository and deploy on each push.
+
+**Manual CLI deployment:** configure a real D1 database ID in `wrangler.toml`, create the R2 bucket, authenticate Wrangler with the intended Cloudflare account, apply migrations, then run:
 `npm run deploy`
 
 ### Required Cloudflare configuration
