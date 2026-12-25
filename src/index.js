@@ -50,14 +50,16 @@ export default {
       let query = `SELECT p.id,p.slug,p.name_i18n_json,p.summary_i18n_json,p.sale_price_cny,p.discount_price_cny,p.show_sale_price,p.show_discount_price,
         CASE WHEN p.show_discount_price=1 AND p.discount_price_cny IS NOT NULL THEN p.discount_price_cny ELSE p.sale_price_cny END AS price_cny,
         p.sales_count,p.likes_count,c.slug AS category_slug,c.name_i18n_json AS category_name_i18n_json,
-        (SELECT image_url FROM product_images i WHERE i.product_id=p.id ORDER BY i.is_primary DESC,i.sort_order LIMIT 1) AS image_url
+        (SELECT image_url FROM product_images i WHERE i.product_id=p.id ORDER BY i.is_primary DESC,i.sort_order LIMIT 1) AS image_url,
+        (SELECT json_group_array(image_url) FROM (SELECT image_url FROM product_images i WHERE i.product_id=p.id ORDER BY i.is_primary DESC,i.sort_order)) AS images_json,
+        (SELECT json_group_array(json_object('name_i18n_json',o.name_i18n_json,'required',o.required,'values',(SELECT json_group_array(json_object('value_i18n_json',v.value_i18n_json,'price_delta_cny',v.price_delta_cny)) FROM option_values v WHERE v.option_id=o.id ORDER BY v.sort_order))) FROM product_options o WHERE o.product_id=p.id) AS options_json
         FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.is_active=1`;
       const binds = [];
       if (category) { query += " AND p.category_id=?"; binds.push(category); }
       query += " ORDER BY p.is_featured DESC,p.sales_count DESC,p.created_at DESC LIMIT ? OFFSET ?";
       binds.push(limit, offset);
       const result = await env.DB.prepare(query).bind(...binds).all();
-      return json({ items: (result.results || []).map(row => ({ ...row, name: parseI18n(row.name_i18n_json, locale), category_name: parseI18n(row.category_name_i18n_json, locale) })) });
+      return json({ items: (result.results || []).map(row => ({ ...row, name: parseI18n(row.name_i18n_json, locale), category_name: parseI18n(row.category_name_i18n_json, locale), images: safeJsonArray(row.images_json), options: safeJsonArray(row.options_json).map(option => ({name:parseI18n(option.name_i18n_json,locale),required:!!option.required,values:(option.values||[]).map(value=>({value:parseI18n(value.value_i18n_json,locale),price_delta_cny:Number(value.price_delta_cny||0)}))})) })) });
     }
 
     if (path === "/api/yupoo/image" && request.method === "GET") {
@@ -153,6 +155,8 @@ export default {
     return env.ASSETS.fetch(request);
   }
 };
+
+function safeJsonArray(value){try{const parsed=JSON.parse(value||"[]");return Array.isArray(parsed)?parsed:[];}catch{return [];}}
 
 function parseI18n(value, locale) {
   try {
