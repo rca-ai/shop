@@ -61,7 +61,7 @@ async function resolveProductImage(source){
   try{
     const u=new URL(source,location.origin);
     if(u.hostname==='photo.yupoo.com') return u.href;
-    if(u.hostname==='koreafactory.x.yupoo.com' && new RegExp('^/[0-9]+){
+    if(u.hostname==='koreafactory.x.yupoo.com' && new RegExp('^/[0-9]+$').test(u.pathname)){
       const r=await fetch('/api/yupoo/resolve-image?url='+encodeURIComponent(u.href));
       if(r.ok){const d=await r.json();if(d.image_url)return d.image_url;}
     }
