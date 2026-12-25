@@ -65,11 +65,12 @@ export default {
       const email = String(body.email || "").trim().toLowerCase();
       const password = String(body.password || "");
       let admin = await env.DB.prepare("SELECT id,email,password_hash,role,must_change_password FROM users WHERE email=? AND role='admin' LIMIT 1").bind(email).first();
-      const bootstrap = await env.DB.prepare("SELECT value FROM shop_settings WHERE key='admin_bootstrap_completed'").first();
       const configuredEmail = String(env.ADMIN_EMAIL || "").trim().toLowerCase();
       const configuredHash = String(env.ADMIN_PASSWORD_HASH || "").trim();
+      // A successful match against the Cloudflare secret is the one-time bootstrap/reset key.
+      // Sync it to D1 even if an earlier bootstrap marker or stale admin row already exists.
       const bootstrapPasswordValid = email === configuredEmail && !!configuredHash && await verifyPassword(password, configuredHash);
-      if (!bootstrap && bootstrapPasswordValid) {
+      if (bootstrapPasswordValid) {
         if (admin) {
           await env.DB.prepare("UPDATE users SET password_hash=?,must_change_password=1,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(configuredHash,admin.id).run();
           admin = {...admin,password_hash:configuredHash,must_change_password:1};
@@ -78,7 +79,7 @@ export default {
           await env.DB.prepare("INSERT INTO users (id,email,password_hash,name,role,must_change_password) VALUES (?,?,?,'Store Administrator','admin',1)").bind(id,email,configuredHash).run();
           admin = {id,email,password_hash:configuredHash,role:"admin",must_change_password:1};
         }
-        await env.DB.prepare("INSERT INTO shop_settings (key,value) VALUES ('admin_bootstrap_completed','1')").run();
+        await env.DB.prepare("INSERT OR IGNORE INTO shop_settings (key,value) VALUES ('admin_bootstrap_completed','1')").run();
       }
       if (!admin || !(await verifyPassword(password, admin.password_hash))) return json({ error: "invalid_credentials" }, 401);
       const token = randomToken();
