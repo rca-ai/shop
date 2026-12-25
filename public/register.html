@@ -23,7 +23,7 @@ $("reg").addEventListener("submit",async e=>{
   const response=await fetch("/api/auth/register",{method:"POST",headers:{"content-type":"application/json","accept":"application/json"},credentials:"same-origin",body:JSON.stringify({name:$("name").value,email:$("email").value,password:$("password").value})});
   await readResponse(response);
   $("notice").textContent="Account created. Redirecting...";
-  setTimeout(()=>location.href="/account.html",700);
+  setTimeout(()=>location.href="/login.html",700);
  }catch(err){$("notice").textContent=err.message;}
  finally{btn.disabled=false;btn.textContent="Create account";}
 });
