@@ -50,6 +50,8 @@ function renderProducts(){const q=document.getElementById('search').value.toLowe
 function openDrawer(title,html){document.getElementById('drawerTitle').textContent=title;document.getElementById('drawerBody').innerHTML=html;document.getElementById('overlay').classList.add('show')}
 function closeDrawer(){document.getElementById('overlay').classList.remove('show')}
 function setProductImage(src){const main=document.getElementById('productMainImage');if(main)main.src=src;}
+function productDescriptionText(html){if(!html)return '';const doc=new DOMParser().parseFromString(String(html),'text/html');doc.querySelectorAll('script,style,a,iframe,form').forEach(n=>n.remove());return (doc.body.textContent||'').replace(/\\s+\\n/g,'\\n').replace(/\\n{3,}/g,'\\n\\n').trim();}
+function escapeHtml(value){return String(value||'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));}
 function showImageLightbox(src){const old=document.getElementById('imageLightbox');if(old)old.remove();const box=document.createElement('div');box.id='imageLightbox';box.className='imageLightbox';const close=document.createElement('button');close.type='button';close.setAttribute('aria-label','Close');close.textContent='×';close.addEventListener('click',()=>box.remove());const image=document.createElement('img');image.src=src;image.alt='Product image';box.append(close,image);box.addEventListener('click',e=>{if(e.target===box)box.remove()});document.body.appendChild(box);}
 function openProduct(id){
  selected=demoProducts.find(p=>p.id===id);
@@ -57,7 +59,7 @@ function openProduct(id){
  const gallery='<div class="productGallery"><img id="productMainImage" src="'+(imgs[0]||selected.img)+'" alt="'+selected.name+'" onerror="this.style.opacity=.25"><div class="productThumbs">'+imgs.map((src,i)=>'<button type="button" class="thumb" data-image-src="'+src.replace(/"/g,'&quot;')+'" onclick="setProductImage(this.getAttribute(\'data-image-src\'));showImageLightbox(this.getAttribute(\'data-image-src\'))"><img src="'+src+'" alt="'+selected.name+' '+(i+1)+'"></button>').join('')+'</div></div>';
  const options=(selected.options||[]).map((o,i)=>'<label>'+o.name+'</label><select class="field productOption" data-option="'+i+'">'+(o.values||[]).map(v=>'<option value="'+v.value+'" data-delta="'+v.price_delta_cny+'">'+v.value+(v.price_delta_cny?' (+'+v.price_delta_cny+' CNY)':'')+'</option>').join('')+'</select>').join('');
  const purchase=selected.price==null?'<p class="muted">'+words[locale].pricePending+'</p><p class="small muted">가격 확인 후 구매할 수 있습니다.</p><button class="primary" style="width:100%;opacity:.55" disabled>구매하기</button>':'<p class="price">¥'+selected.price+' · '+fmt(selected.price)+'</p><label>Quantity</label><input class="field" type="number" id="qty" value="1" min="1" max="20"><button class="primary" style="width:100%" onclick="addCart()">'+words[locale].add+'</button><button class="chip" style="width:100%;margin-top:10px" onclick="checkout()">'+words[locale].buy+'</button>';
- openDrawer(selected.name,'<div class="modalProduct">'+gallery+'<div><div class="eyebrow">SHOP COLLECTION</div><h2>'+selected.name+'</h2>'+(selected.summary?'<p class="muted" style="white-space:pre-line;line-height:1.6">'+selected.summary+'</p>':'')+options+purchase+'</div></div>');
+ openDrawer(selected.name,'<div class="modalProduct">'+gallery+'<div><div class="eyebrow">SHOP COLLECTION</div><h2>'+selected.name+'</h2>'+(selected.summary?'<p class="muted" style="white-space:pre-line;line-height:1.6">'+escapeHtml(selected.summary)+'</p>':'')+(selected.description?'<section class="productDescription" style="margin:18px 0;padding-top:14px;border-top:1px solid var(--line)"><h3 style="font-size:15px;margin:0 0 9px">상품 상세정보</h3><p class="muted" style="white-space:pre-line;line-height:1.8">'+escapeHtml(selected.description)+'</p></section>':'')+options+purchase+'</div></div>');
  document.querySelectorAll('.productThumbs .thumb').forEach(btn=>btn.addEventListener('click',()=>{const src=btn.getAttribute('data-image-src');setProductImage(src);showImageLightbox(src)}));
  const mainImage=document.getElementById('productMainImage');if(mainImage)mainImage.addEventListener('click',()=>showImageLightbox(mainImage.src));
 }
@@ -91,6 +93,8 @@ async function loadCatalogFromApi(){
       id: row.id,
       name: row.name || row.slug,
       summary: row.summary || (()=>{try{return JSON.parse(row.summary_i18n_json||'{}')[locale]||''}catch{return ''}})(),
+      description: productDescriptionText(row.description_html),
+      supplierPrice: row.supplier_price_cny == null ? null : Number(row.supplier_price_cny),
       cat: row.category_name || row.category_slug || 'All',
       price: row.price_cny == null ? null : Number(row.price_cny),
       old: row.discount_price_cny ? Number(row.sale_price_cny) : null,
