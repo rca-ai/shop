@@ -98,6 +98,91 @@ export default {
       return json({image_url:direct});
     }
 
+
+    if (path === "/api/auth/register" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const email = String(body.email || "").trim().toLowerCase();
+      const name = String(body.name || "").trim().slice(0,120);
+      const password = String(body.password || "");
+      if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return json({error:"invalid_email"},400);
+      if (password.length < 6 || password.length > 128) return json({error:"password_length",message:"Password must be at least 6 characters."},400);
+      if (!env.EMAIL || typeof env.EMAIL.send !== "function") return json({error:"email_service_not_configured",message:"Email delivery is not configured yet."},503);
+      let user = await env.DB.prepare("SELECT id,email,email_verified_at FROM users WHERE email=? LIMIT 1").bind(email).first();
+      if (user?.email_verified_at) return json({error:"email_already_registered"},409);
+      const userId = user?.id || crypto.randomUUID();
+      const passwordHash = await hashPassword(password);
+      if (user) {
+        await env.DB.prepare("UPDATE users SET password_hash=?,name=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(passwordHash,name,userId).run();
+      } else {
+        await env.DB.prepare("INSERT INTO users (id,email,password_hash,name,role) VALUES (?,?,?,?,'customer')").bind(userId,email,passwordHash,name).run();
+      }
+      const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6,"0");
+      const verificationId = crypto.randomUUID();
+      const pepper = String(env.SESSION_SECRET || "shop-email-verification");
+      const tokenHash = await sha256(verificationId + ":" + code + ":" + pepper);
+      await env.DB.prepare("UPDATE email_verifications SET used_at=CURRENT_TIMESTAMP WHERE user_id=? AND used_at IS NULL").bind(userId).run();
+      await env.DB.prepare("INSERT INTO email_verifications (id,user_id,token_hash,expires_at,attempts) VALUES (?,?,?,?,0)").bind(verificationId,userId,tokenHash,new Date(Date.now()+10*60*1000).toISOString()).run();
+      try {
+        await env.EMAIL.send({
+          from: String(env.EMAIL_FROM || ""),
+          to: email,
+          subject: "SHOP email verification code",
+          text: "Your SHOP verification code is " + code + ". It expires in 10 minutes.",
+          html: "<div style='font-family:Arial,sans-serif;max-width:480px;margin:auto;padding:28px'><h2>Verify your email</h2><p>Enter this code to complete your SHOP registration:</p><div style='font-size:32px;font-weight:700;letter-spacing:8px;padding:18px;background:#f4f4f0;text-align:center'>" + code + "</div><p>This code expires in 10 minutes. If you did not request it, ignore this email.</p></div>"
+        });
+      } catch (error) {
+        await env.DB.prepare("UPDATE email_verifications SET used_at=CURRENT_TIMESTAMP WHERE id=?").bind(verificationId).run();
+        return json({error:"email_send_failed",message:"Could not send the verification email. Check the email sending domain and EMAIL_FROM setting."},502);
+      }
+      return json({ok:true,verification_required:true,message:"Verification code sent."});
+    }
+
+    if (path === "/api/auth/verify-email" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const email = String(body.email || "").trim().toLowerCase();
+      const code = String(body.code || "").trim();
+      if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || !/^\\d{6}$/.test(code)) return json({error:"invalid_code"},400);
+      const user = await env.DB.prepare("SELECT id,email_verified_at FROM users WHERE email=? AND role='customer' LIMIT 1").bind(email).first();
+      if (!user) return json({error:"invalid_code"},400);
+      if (user.email_verified_at) return json({ok:true,verified:true});
+      const verification = await env.DB.prepare("SELECT id,token_hash,expires_at,attempts FROM email_verifications WHERE user_id=? AND used_at IS NULL ORDER BY created_at DESC LIMIT 1").bind(user.id).first();
+      if (!verification || new Date(verification.expires_at).getTime() < Date.now() || Number(verification.attempts||0) >= 5) return json({error:"code_expired_or_locked"},400);
+      const expected = await sha256(verification.id + ":" + code + ":" + String(env.SESSION_SECRET || "shop-email-verification"));
+      if (expected !== verification.token_hash) {
+        await env.DB.prepare("UPDATE email_verifications SET attempts=attempts+1 WHERE id=?").bind(verification.id).run();
+        return json({error:"invalid_code",message:"The verification code is incorrect."},400);
+      }
+      await env.DB.prepare("UPDATE users SET email_verified_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(user.id).run();
+      await env.DB.prepare("UPDATE email_verifications SET used_at=CURRENT_TIMESTAMP WHERE id=?").bind(verification.id).run();
+      return json({ok:true,verified:true,message:"Email verified. You can now sign in."});
+    }
+
+    if (path === "/api/auth/login" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const email = String(body.email || "").trim().toLowerCase();
+      const password = String(body.password || "");
+      const user = await env.DB.prepare("SELECT id,email,password_hash,email_verified_at,name FROM users WHERE email=? AND role='customer' LIMIT 1").bind(email).first();
+      if (!user || !(await verifyPassword(password,user.password_hash))) return json({error:"invalid_credentials"},401);
+      if (!user.email_verified_at) return json({error:"email_not_verified",message:"Please verify your email before signing in."},403);
+      const token = randomToken();
+      const tokenHash = await sha256(token);
+      const expires = new Date(Date.now()+30*24*60*60*1000).toISOString();
+      await env.DB.prepare("INSERT INTO sessions (id,user_id,token_hash,expires_at) VALUES (?,?,?,?)").bind(crypto.randomUUID(),user.id,tokenHash,expires).run();
+      return new Response(JSON.stringify({ok:true,user:{email:user.email,name:user.name}}),{status:200,headers:{...JSON_HEADERS,"set-cookie":"shop_session="+token+"; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=2592000"}});
+    }
+
+    if (path === "/api/auth/me" && request.method === "GET") {
+      const user = await getCustomer(request,env);
+      if (!user) return json({error:"unauthorized"},401);
+      return json({ok:true,user:{email:user.email,name:user.name}});
+    }
+
+    if (path === "/api/auth/logout" && request.method === "POST") {
+      const token = cookieValue(request.headers.get("Cookie")||"","shop_session");
+      if (token) await env.DB.prepare("DELETE FROM sessions WHERE token_hash=?").bind(await sha256(token)).run();
+      return new Response(JSON.stringify({ok:true}),{status:200,headers:{...JSON_HEADERS,"set-cookie":"shop_session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0"}});
+    }
+
     if (path === "/api/admin/login" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
       const email = String(body.email || "").trim().toLowerCase();
@@ -153,7 +238,7 @@ export default {
       return new Response(JSON.stringify({ok:true}),{status:200,headers:{...JSON_HEADERS,"set-cookie":"shop_admin=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0"}});
     }
     if (path.startsWith("/api/admin")) return json({error:"not_found"},404);
-    if (path.startsWith("/api/auth") || path.startsWith("/api/orders") || path.startsWith("/api/payments") || path.startsWith("/api/shipping")) {
+    if (path.startsWith("/api/orders") || path.startsWith("/api/payments") || path.startsWith("/api/shipping")) {
       return json({ error: "not_configured", message: "This endpoint is disabled until its production service is configured." }, 503);
     }
 
@@ -173,6 +258,12 @@ function parseI18n(value, locale) {
   }
 }
 
+async function getCustomer(request,env){
+  const token=cookieValue(request.headers.get("Cookie")||"","shop_session");
+  if(!token)return null;
+  const hash=await sha256(token);
+  return await env.DB.prepare("SELECT u.id,u.email,u.name FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.role='customer' AND u.email_verified_at IS NOT NULL LIMIT 1").bind(hash,new Date().toISOString()).first();
+}
 function cookieValue(cookie,name){const item=cookie.split(";").map(x=>x.trim()).find(x=>x.startsWith(name+"="));return item?item.slice(name.length+1):"";}
 function randomToken(){const b=crypto.getRandomValues(new Uint8Array(32));return btoa(String.fromCharCode(...b)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");}
 function b64u(bytes){return btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");}
