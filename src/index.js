@@ -103,7 +103,7 @@ export default {
       const email = String(body.email || "").trim().toLowerCase();
       const password = String(body.password || "");
       let admin = await env.DB.prepare("SELECT id,email,password_hash,role,must_change_password FROM users WHERE email=? AND role='admin' LIMIT 1").bind(email).first();
-      const configuredEmail = String(env.ADMIN_EMAIL || "").trim().toLowerCase();
+      const configuredEmail = String(env.ADMIN_EMAIL || admin?.email || "guidrthai@gmail.com").trim().toLowerCase();
       const configuredHash = String(env.ADMIN_PASSWORD_HASH || "").trim();
       // A successful match against the Cloudflare secret is the one-time bootstrap/reset key.
       // Sync it to D1 even if an earlier bootstrap marker or stale admin row already exists.
