@@ -61,7 +61,40 @@ async function resolveProductImage(source){
   try{
     const u=new URL(source,location.origin);
     if(u.hostname==='photo.yupoo.com') return u.href;
-    if(u.hostname==='koreafactory.x.yupoo.com' && /^\\/\\d+$/.test(u.pathname)){
+    if(u.hostname==='koreafactory.x.yupoo.com' && new RegExp('^/[0-9]+){
+      const r=await fetch('/api/yupoo/resolve-image?url='+encodeURIComponent(u.href));
+      if(r.ok){const d=await r.json();if(d.image_url)return d.image_url;}
+    }
+  }catch(e){console.warn('Image URL resolution failed',e);}
+  return source;
+}
+async function loadCatalogFromApi(){
+  try {
+    const res = await fetch('/api/products?locale='+encodeURIComponent(locale)+'&limit=100');
+    if (!res.ok) return;
+    const payload = await res.json();
+    if (!Array.isArray(payload.items) || !payload.items.length) return;
+    const mapped = await Promise.all(payload.items.map(async row => ({
+      id: row.id,
+      name: row.name || row.slug,
+      cat: row.category_name || row.category_slug || 'All',
+      price: row.price_cny == null ? null : Number(row.price_cny),
+      old: row.discount_price_cny ? Number(row.sale_price_cny) : null,
+      likes: Number(row.likes_count || 0),
+      img: await resolveProductImage(row.image_url)
+    })));
+    demoProducts.splice(0, demoProducts.length, ...mapped);
+    activeCat='All';
+    render();
+  } catch (error) {
+    console.warn('Catalog API unavailable; showing sample catalog.', error);
+  }
+}
+render();
+loadCatalogFromApi();
+</script>
+</body>
+</html>).test(u.pathname)){
       const r=await fetch('/api/yupoo/resolve-image?url='+encodeURIComponent(u.href));
       if(r.ok){const d=await r.json();if(d.image_url)return d.image_url;}
     }
