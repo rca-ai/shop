@@ -19,3 +19,8 @@ migrations_dir = "migrations"
 SHOP_DEFAULT_LOCALE = "ko"
 SHOP_BASE_CURRENCY = "CNY"
 SUPPORTED_LOCALES = "ko,en,th,vi,zh"
+
+
+[[send_email]]
+name = "EMAIL"
+remote = true
