@@ -59,7 +59,7 @@ export default {
       query += " ORDER BY p.is_featured DESC,p.sales_count DESC,p.created_at DESC LIMIT ? OFFSET ?";
       binds.push(limit, offset);
       const result = await env.DB.prepare(query).bind(...binds).all();
-      return json({ items: (result.results || []).map(row => ({ ...row, name: parseI18n(row.name_i18n_json, locale), category_name: parseI18n(row.category_name_i18n_json, locale), images: safeJsonArray(row.images_json), options: safeJsonArray(row.options_json).map(option => ({name:parseI18n(option.name_i18n_json,locale),required:!!option.required,values:(option.values||[]).map(value=>({value:parseI18n(value.value_i18n_json,locale),price_delta_cny:Number(value.price_delta_cny||0)}))})) })) });
+      return json({ items: (result.results || []).map(row => ({ ...row, name: parseI18n(row.name_i18n_json, locale), summary: parseI18n(row.summary_i18n_json, locale), category_name: parseI18n(row.category_name_i18n_json, locale), images: safeJsonArray(row.images_json), options: safeJsonArray(row.options_json).map(option => ({name:parseI18n(option.name_i18n_json,locale),required:!!option.required,values:(option.values||[]).map(value=>({value:parseI18n(value.value_i18n_json,locale),price_delta_cny:Number(value.price_delta_cny||0)}))})) })) });
     }
 
     if (path === "/api/yupoo/image" && request.method === "GET") {
