@@ -17,4 +17,4 @@ migrations_dir = "migrations"
 [vars]
 SHOP_DEFAULT_LOCALE = "ko"
 SHOP_BASE_CURRENCY = "CNY"
-SUPPORTED_LOCALES = "ko,en,th,vi"
+SUPPORTED_LOCALES = "ko,en,th,vi,zh"
