@@ -44,7 +44,7 @@ export default {
 
     if (path === "/api/products" && request.method === "GET") {
       const locale = ["ko","en","th","vi","zh"].includes(url.searchParams.get("locale")) ? url.searchParams.get("locale") : "ko";
-      const limit = Math.min(50, Math.max(1, Number(url.searchParams.get("limit")) || 24));
+      const limit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit")) || 24));
       const offset = Math.max(0, Number(url.searchParams.get("offset")) || 0);
       const category = url.searchParams.get("category");
       let query = `SELECT p.id,p.slug,p.name_i18n_json,p.summary_i18n_json,p.sale_price_cny,p.discount_price_cny,p.show_sale_price,p.show_discount_price,
