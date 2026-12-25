@@ -65,9 +65,11 @@ export default {
       const email = String(body.email || "").trim().toLowerCase();
       const password = String(body.password || "");
       let admin = await env.DB.prepare("SELECT id,email,password_hash,role,must_change_password FROM users WHERE email=? AND role='admin' LIMIT 1").bind(email).first();
-      if (!admin && env.ADMIN_EMAIL && env.ADMIN_PASSWORD_HASH && email === String(env.ADMIN_EMAIL).trim().toLowerCase() && await verifyPassword(password, env.ADMIN_PASSWORD_HASH)) {
+      const bootstrap = await env.DB.prepare("SELECT value FROM shop_settings WHERE key='admin_bootstrap_completed'").first();
+      if (!admin && !bootstrap && env.ADMIN_EMAIL && env.ADMIN_PASSWORD_HASH && email === String(env.ADMIN_EMAIL).trim().toLowerCase() && await verifyPassword(password, env.ADMIN_PASSWORD_HASH)) {
         const id = crypto.randomUUID();
         await env.DB.prepare("INSERT INTO users (id,email,password_hash,name,role,must_change_password) VALUES (?,?,?,'Store Administrator','admin',1)").bind(id,email,env.ADMIN_PASSWORD_HASH).run();
+        await env.DB.prepare("INSERT INTO shop_settings (key,value) VALUES ('admin_bootstrap_completed','1')").run();
         admin = {id,email,password_hash:env.ADMIN_PASSWORD_HASH,role:"admin",must_change_password:1};
       }
       if (!admin || !(await verifyPassword(password, admin.password_hash))) return json({ error: "invalid_credentials" }, 401);
