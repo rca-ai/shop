@@ -1,21 +1,20 @@
-# Cloudflare deployment (without R2)
+# Cloudflare deployment (existing GitHub repository, without R2)
 
-## 1. Create isolated resources
-Create a new D1 database named `shop-db`. This setup does not use or require an R2 bucket. Do not reuse MaShop or BigBlueTV resources.
+## 1. Connect the existing repository
+In Cloudflare, open Workers & Pages > Create application > GitHub and select the existing `rca-ai/shop` repository. Do not use a Deploy to Cloudflare button: that workflow clones the source into a new GitHub repository and conflicts with the existing `shop` repository name.
 
-## 2. Configure the Worker
-The Worker uses the D1 binding `DB`. The Deploy to Cloudflare setup flow should create and connect the D1 database. No `r2_buckets` binding is declared in `wrangler.toml`.
+Set Worker name to `shop`, root directory to `/`, leave Build command empty, and set Deploy command to `npm run deploy`.
 
-## 3. Apply D1 migrations
-The deploy script applies migrations to the remote D1 database before deploying the Worker:
-```sh
-npm install
-npm run deploy
-```
-The migration inserts sample catalog rows and DEMO exchange rates. Replace rates with a trusted provider before showing prices as current.
+## 2. Resources
+The Worker declares D1 binding `DB` and logical database name `shop-db`, with no fixed database ID. Cloudflare/Wrangler can automatically provision the D1 resource when deploying a binding without a resource ID. This setup does not declare or require an R2 bucket.
+
+The deploy script deploys the Worker first and then applies migrations to the remote D1 binding. Confirm that the D1 database is created and migrations complete in the Cloudflare deployment logs.
+
+## 3. Automatic deployment
+After connecting the repository, pushes to the configured production branch (normally `main`) trigger automatic builds and deployments.
 
 ## 4. Custom hostname
-In Cloudflare Workers & Pages, open the `shop` Worker > Settings > Domains & Routes > Add Custom Domain, then enter `shop.your-domain.example`. The zone must be active in the same Cloudflare account. Do not guess or use a domain that is not controlled by the store operator.
+In Cloudflare Workers & Pages, open the `shop` Worker > Settings > Domains & Routes > Add Custom Domain, then enter `shop.your-domain.example`. The zone must be active in the same Cloudflare account.
 
 ## 5. Before production
 - Configure administrator bootstrap and secure login, email verification and password reset.
@@ -27,6 +26,6 @@ In Cloudflare Workers & Pages, open the `shop` Worker > Settings > Domains & Rou
 - Test guest order lookup with email + high-entropy password; avoid exposing whether an email or order exists.
 - Configure a custom domain and HTTPS, then perform mobile and security testing.
 
-Product images currently use authorized external HTTPS image URLs. If you later need managed image uploads, R2 can be added as a separate feature and binding.
+Product images currently use authorized external HTTPS image URLs. R2 can be added later as a separate feature if managed image uploads are needed.
 
 The UI and sample catalog are a prototype. Payment capture, order persistence, member authentication, guest lookup and shipping updates are not enabled by this foundation commit. Bank transfer/QR is a manual payment workflow; never mark paid automatically based solely on customer submission.
