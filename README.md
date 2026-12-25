@@ -1,10 +1,6 @@
 # SHOP
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/rca-ai/shop)
-
-> Deploy provisions the configured D1 database and publishes the Worker. This starter intentionally does not require an R2 bucket; product images can use authorized external HTTPS image URLs.
-
-Global mobile-first storefront built for Cloudflare Workers + D1.
+Global mobile-first storefront built for Cloudflare Workers + D1. This repository is deployed directly from its existing GitHub repository; do not use a Deploy to Cloudflare button, which creates a separate repository copy.
 
 ## v1.00 foundation
 - Responsive public storefront with product grid, category filters, search and cart drawer
@@ -22,23 +18,20 @@ Global mobile-first storefront built for Cloudflare Workers + D1.
 - `locales/`: translation dictionaries
 - `migrations/`: D1 migrations
 
-## Local development
-1. Install Wrangler: `npm install`
-2. Configure the D1 database ID in `wrangler.toml`.
-3. Apply schema: `npx wrangler d1 migrations apply DB --local`
-4. Run: `npm run dev`
+## Deployment (existing repository, no R2)
+1. In Cloudflare, open Workers & Pages > Create application > GitHub.
+2. Select the existing repository `rca-ai/shop` (do not create or clone a repository named `shop`).
+3. Set the Worker/project name to `shop` and the root directory to `/`.
+4. Use an empty build command and deploy command `npm run deploy`.
+5. The Wrangler configuration declares D1 binding `DB` without a fixed database ID so Cloudflare can automatically provision it. No R2 bucket is required.
+6. Subsequent pushes to the connected `main` branch deploy automatically.
 
-## Deployment
-**Deploy to Cloudflare:** use the Deploy to Cloudflare button above and authorize your Cloudflare account. Confirm the Worker name `shop` and D1 database `shop-db`. No R2 bucket should be requested by this R2-free configuration. Cloudflare Workers Builds can also connect this repository and deploy on each push.
+The deploy script deploys the Worker first so the D1 resource can be provisioned, then applies the remote migrations to binding `DB`.
 
-**Manual CLI deployment:** configure the real D1 database ID in `wrangler.toml`, authenticate Wrangler with the intended Cloudflare account, then run:
-
-`npm run deploy`
-
-### Required Cloudflare configuration
-- D1 database binding: `DB`
-- Worker secrets: `SESSION_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD_HASH`, and email provider credentials
-- Product images: use authorized external HTTPS image URLs for now; R2 uploads are not implemented.
+## Configuration
+- D1 binding: `DB`; logical database name: `shop-db`
+- No R2 binding. Product images use authorized external HTTPS URLs; managed uploads are not implemented.
+- Worker secrets: `SESSION_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD_HASH`, and email provider credentials.
 - Set a custom domain such as `shop.example.com` after configuring the zone.
 
 ## Security and production readiness
