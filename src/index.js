@@ -60,6 +60,28 @@ export default {
       return json({ items: (result.results || []).map(row => ({ ...row, name: parseI18n(row.name_i18n_json, locale), category_name: parseI18n(row.category_name_i18n_json, locale) })) });
     }
 
+    if (path === "/api/yupoo/image" && request.method === "GET") {
+      const source = url.searchParams.get("url") || "";
+      let imageUrl;
+      try { imageUrl = new URL(source); } catch { return new Response("invalid_image_url",{status:400}); }
+      if (imageUrl.hostname !== "photo.yupoo.com" || !imageUrl.pathname.startsWith("/koreafactory/") || !/\.(?:jpg|jpeg|png|webp)$/i.test(imageUrl.pathname)) {
+        return new Response("unsupported_image_url",{status:400});
+      }
+      const upstream = await fetch(imageUrl.toString(), {
+        headers: {
+          "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36",
+          "referer": "https://koreafactory.x.yupoo.com/"
+        },
+        cf: { cacheTtl: 86400, cacheEverything: true }
+      });
+      if (!upstream.ok) return new Response("upstream_image_error",{status:502,headers:{"cache-control":"no-store"}});
+      const headers = new Headers();
+      headers.set("content-type",upstream.headers.get("content-type") || "image/jpeg");
+      headers.set("cache-control","public, max-age=86400, s-maxage=604800");
+      headers.set("x-content-type-options","nosniff");
+      return new Response(upstream.body,{status:200,headers});
+    }
+
     if (path === "/api/yupoo/resolve-image" && request.method === "GET") {
       const source = url.searchParams.get("url") || "";
       let sourceUrl;
