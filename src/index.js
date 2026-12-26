@@ -153,11 +153,12 @@ export default {
       const email = String(body.email || "").trim().toLowerCase();
       const password = String(body.password || "");
       let admin = await env.DB.prepare("SELECT id,email,password_hash,role,must_change_password FROM users WHERE email=? AND role='admin' LIMIT 1").bind(email).first();
-      const configuredEmail = String(env.ADMIN_EMAIL || admin?.email || "guidrthai@gmail.com").trim().toLowerCase();
+      const configuredEmail = String(env.ADMIN_EMAIL || "guidrthai@gmail.com").trim().toLowerCase();
       const configuredHash = String(env.ADMIN_PASSWORD_HASH || "").trim();
-      const bootstrapPassword = String(env.ADMIN_BOOTSTRAP_PASSWORD || "");
-      // Preferred recovery path: a one-time plaintext bootstrap secret stored only in
-      // Cloudflare Secrets. It is immediately converted to PBKDF2 and persisted in D1.
+      // Accept the documented bootstrap secret name and the two earlier shortened
+      // names used in setup attempts. The secret is hashed and persisted in D1.
+      const bootstrapPassword = String(env.ADMIN_BOOTSTRAP_PASSWORD || env.ADMIN_BOOTSTRAP_PASS || env.ADMIN_BOOTSTRAP_PASSW || "");
+      const dbPasswordMatch = !!admin && await verifyPassword(password, admin.password_hash);
       const hashBootstrapMatch = email === configuredEmail && !!configuredHash && await verifyPassword(password, configuredHash);
       const plainBootstrapMatch = email === configuredEmail && !!bootstrapPassword && password === bootstrapPassword;
       if (hashBootstrapMatch || plainBootstrapMatch) {
@@ -172,8 +173,14 @@ export default {
         }
         await env.DB.prepare("INSERT OR IGNORE INTO shop_settings (key,value) VALUES ('admin_bootstrap_completed','1')").run();
       }
-      if (!admin || !(await verifyPassword(password, admin.password_hash))) {
-        const detail = !configuredEmail ? "admin_email_not_configured" : email !== configuredEmail ? "admin_email_secret_mismatch" : !configuredHash ? "admin_password_hash_missing" : "admin_password_hash_mismatch";
+      // A persisted D1 admin hash remains valid even if the Cloudflare hash secret
+      // was later removed or rotated. The secret is only needed for first bootstrap.
+      const validAdminPassword = dbPasswordMatch || hashBootstrapMatch || plainBootstrapMatch;
+      if (!admin || !validAdminPassword) {
+        const detail = email !== configuredEmail ? "admin_email_secret_mismatch"
+          : !admin && !configuredHash && !bootstrapPassword ? "admin_bootstrap_password_missing"
+          : !admin && !configuredHash ? "admin_password_hash_missing"
+          : "admin_password_hash_mismatch";
         return json({ error: "invalid_credentials", detail }, 401);
       }
       const token = randomToken();
