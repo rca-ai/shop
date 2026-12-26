@@ -55,7 +55,8 @@ $("login").addEventListener("submit",async event=>{
      const hints={
        admin_email_not_configured:"Cloudflare의 ADMIN_EMAIL 설정을 확인해 주세요.",
        admin_email_secret_mismatch:"Cloudflare ADMIN_EMAIL과 입력한 이메일이 일치하지 않습니다.",
-       admin_password_hash_missing:"Cloudflare의 ADMIN_PASSWORD_HASH Secret이 없습니다. 관리자 비밀번호 해시를 설정해 주세요.",
+       admin_password_hash_missing:"관리자 계정이 아직 생성되지 않았습니다. Cloudflare에 ADMIN_BOOTSTRAP_PASSWORD Secret을 설정한 뒤 다시 로그인해 주세요.",
+       admin_bootstrap_password_missing:"관리자 최초 등록용 ADMIN_BOOTSTRAP_PASSWORD Secret이 없습니다. Cloudflare 설정에서 등록해 주세요.",
        admin_password_hash_mismatch:"관리자 비밀번호가 ADMIN_PASSWORD_HASH와 일치하지 않습니다. 해시와 실제 비밀번호를 다시 확인해 주세요."
      };
      throw new Error(hints[adminData.detail]||"관리자 인증에 실패했습니다.");
