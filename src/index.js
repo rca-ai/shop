@@ -302,7 +302,7 @@ export default {
       const statements=[];
       for(const item of items){
         const id=String(item?.id||"");
-        const previous=await env.DB.prepare("SELECT id,name_i18n_json,summary_i18n_json FROM products WHERE id=? LIMIT 1").bind(id).first();
+        const previous=await env.DB.prepare("SELECT id,name_i18n_json,summary_i18n_json,description_html,description_i18n_json FROM products WHERE id=? LIMIT 1").bind(id).first();
         if(!previous)return json({error:"product_not_found",id},404);
         const slug=String(item.slug||"").trim().toLowerCase();
         if(!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug))return json({error:"invalid_slug",id},400);
@@ -310,13 +310,16 @@ export default {
         if(categoryId&&!await env.DB.prepare("SELECT id FROM categories WHERE id=? LIMIT 1").bind(categoryId).first())return json({error:"invalid_category",id},400);
         const nameI18n=parseI18nObject(previous.name_i18n_json);
         const summaryI18n=parseI18nObject(previous.summary_i18n_json);
+        const descriptionI18n=parseI18nObject(previous.description_i18n_json);
         nameI18n[locale]=String(item.name??nameI18n[locale]??"").trim().slice(0,10000);
         summaryI18n[locale]=String(item.summary??summaryI18n[locale]??"").trim().slice(0,10000);
+        if(item.description!==undefined)descriptionI18n[locale]=plainTextToRichHtml(String(item.description).slice(0,30000));
         if(!nameI18n.ko)return json({error:"product_name_required",id},400);
         const prices=[item.supplier_price_cny,item.sale_price_cny,item.discount_price_cny].map(value=>value===""||value===null||value===undefined?null:Number(value));
         const derivedSupplierPrice=extractKoreanShippingPrice(summaryI18n.ko);if(derivedSupplierPrice!==null){prices[0]=derivedSupplierPrice;prices[1]=derivedSupplierPrice*2;}
         if(prices.some(value=>value!==null&&(!Number.isFinite(value)||value<0)))return json({error:"invalid_price",id},400);
-        statements.push(env.DB.prepare("UPDATE products SET slug=?,category_id=?,name_i18n_json=?,summary_i18n_json=?,supplier_price_cny=?,sale_price_cny=?,discount_price_cny=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(slug,categoryId,JSON.stringify(normalizeI18n(nameI18n)),JSON.stringify(normalizeI18n(summaryI18n)),...prices,id));
+        const descriptionHtml=locale==="ko"?(descriptionI18n.ko||previous.description_html||""):previous.description_html||"";
+        statements.push(env.DB.prepare("UPDATE products SET slug=?,category_id=?,name_i18n_json=?,summary_i18n_json=?,description_html=?,description_i18n_json=?,supplier_price_cny=?,sale_price_cny=?,discount_price_cny=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(slug,categoryId,JSON.stringify(normalizeI18n(nameI18n)),JSON.stringify(normalizeI18n(summaryI18n)),descriptionHtml,JSON.stringify(normalizeDescriptionI18n(descriptionI18n,descriptionHtml)),...prices,id));
       }
       try{await env.DB.batch(statements);}catch(error){if(String(error).includes("UNIQUE constraint failed"))return json({error:"duplicate_slug"},409);if(String(error).includes("FOREIGN KEY constraint failed"))return json({error:"invalid_category"},400);throw error;}
       return json({ok:true,updated:statements.length});
@@ -680,6 +683,8 @@ function sanitizeRichHtml(value){
   });
   return html;
 }
+
+function plainTextToRichHtml(value){return String(value||"").split(/\r?\n/).map(line=>`<p>${line.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")}</p>`).join("");}
 
 function normalizeDescriptionI18n(value, fallback=""){
   const source=value&&typeof value==="object"?value:{};

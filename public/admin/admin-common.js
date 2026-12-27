@@ -7,6 +7,7 @@ function applyAdminPermissions(account){const allowed=new Set(account?.permissio
 async function requireAdmin(){const response=await fetch("/api/admin/me");if(!response.ok){location.href="/login.html?next=admin";return null;}const account=await response.json();if(account.must_change_password){location.href="/admin/change-password.html";return null;}applyAdminPermissions(account);return account;}
 async function logoutAdmin(){await fetch("/api/admin/logout",{method:"POST"});location.href="/login.html?next=admin";}
 function escapeAdminHtml(value){return String(value??"").replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));}
+function adminImageSrc(value){const source=String(value||"").trim();try{const url=new URL(source,location.origin);if(url.hostname==="photo.yupoo.com"&&url.pathname.startsWith("/koreafactory/")&&/\.(?:jpg|jpeg|png|webp)$/i.test(url.pathname))return "/api/yupoo/image?url="+encodeURIComponent(url.href);}catch{}return source;}
 function parseAdminI18n(value){try{return typeof value==="string"?JSON.parse(value||"{}"):value||{};}catch{return {};}}
 mountAdminLocale();
 window.addEventListener("adminlocalechange",mountAdminChrome);
