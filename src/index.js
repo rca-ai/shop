@@ -174,7 +174,9 @@ export default {
       const source=SUPPORTED_LOCALES.includes(body.source)?body.source:"ko";
       const endpoint=new URL("https://translate.googleapis.com/translate_a/single");
       endpoint.searchParams.set("client","gtx");endpoint.searchParams.set("sl",source);endpoint.searchParams.set("tl",target);endpoint.searchParams.set("dt","t");endpoint.searchParams.set("q",text);
-      const response=await fetch(endpoint,{headers:{"user-agent":"Mozilla/5.0"}});
+      let response;
+      try { response=await fetch(endpoint,{headers:{"user-agent":"Mozilla/5.0"}}); }
+      catch { return json({error:"translation_unavailable"},502); }
       if(!response.ok)return json({error:"translation_unavailable",upstream_status:response.status},502);
       const result=await response.json().catch(()=>null);
       const translated=Array.isArray(result?.[0])?result[0].map(segment=>segment?.[0]||"").join(""):"";
@@ -207,6 +209,29 @@ export default {
         imported.push({id:productId,title,image_count:images.length});
       }
       return json({ok:true,imported});
+    }
+
+    if (path === "/api/admin/yupoo/images" && request.method === "POST") {
+      const admin=await getAdmin(request,env);
+      if(!admin)return json({error:"unauthorized"},401);
+      const body=await request.json().catch(()=>({}));
+      const id=String(body.product_id||"");
+      if(!id)return json({error:"product_id_required"},400);
+      const product=await env.DB.prepare("SELECT slug,name_i18n_json,description_html,description_i18n_json FROM products WHERE id=? LIMIT 1").bind(id).first();
+      if(!product)return json({error:"product_not_found"},404);
+      const descriptions=parseI18nObject(product.description_i18n_json);
+      const source=String(descriptions.ko||product.description_html||"");
+      const albumId=product.slug.match(/^yf-(\d{4,20})$/)?.[1]||source.match(/koreafactory\.x\.yupoo\.com\/albums\/(\d{4,20})/)?.[1];
+      if(!albumId)return json({error:"yupoo_album_not_found",message:"상품 설명에서 Yupoo 앨범 주소를 찾지 못했습니다."},400);
+      const response=await fetch(`https://koreafactory.x.yupoo.com/albums/${albumId}`,{headers:{"user-agent":"Mozilla/5.0","accept":"text/html"}});
+      if(!response.ok)return json({error:"yupoo_unavailable",upstream_status:response.status},502);
+      const html=await response.text();
+      const candidates=[...html.matchAll(/https?:[^"' <>]+/g)].map(match=>match[0].replaceAll("&amp;","&")).filter(value=>value.startsWith("https://photo.yupoo.com/koreafactory/")&&/\.(?:jpg|jpeg|png|webp)(?:[?#].*)?$/i.test(value));
+      const albumImages=[...new Set(candidates.filter(value=>!value.includes("/square.")))].slice(0,30);
+      const current=await env.DB.prepare("SELECT image_url FROM product_images WHERE product_id=? ORDER BY sort_order").bind(id).all();
+      const existing=new Set((current.results||[]).map(row=>row.image_url));
+      const additions=albumImages.filter(image=>!existing.has(image)).slice(0,Math.max(0,30-existing.size));
+      return json({ok:true,found:albumImages.length,added:additions.length,images:additions});
     }
 
 
