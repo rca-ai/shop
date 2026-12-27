@@ -1,74 +1,15 @@
 <!doctype html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>SHOP Admin</title>
-  <style>
-    :root{font-family:Inter,Arial,sans-serif;color:#202820;background:#f5f6f4}*{box-sizing:border-box}body{margin:0}.layout{display:grid;grid-template-columns:230px 1fr;min-height:100vh}aside{background:#1f342c;color:white;padding:25px 18px}aside h2{font:25px Georgia;letter-spacing:4px}aside a{display:block;color:#dce6df;text-decoration:none;padding:13px 8px;border-radius:8px}aside a:hover{background:#ffffff18}main{padding:32px;max-width:1400px;width:100%}.muted{color:#778078}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:15px}.card,.panel{background:white;border:1px solid #e6e9e5;border-radius:14px}.card{padding:20px}.num{font-size:28px;font-weight:700;margin-top:8px}.panel{margin-top:22px;padding:22px;scroll-margin-top:20px}.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:12px 10px;border-bottom:1px solid #edf0ec;vertical-align:top}th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#778078}.status{display:inline-block;padding:4px 9px;border-radius:999px;background:#e9f2ec;color:#244737;font-size:12px}.status.off{background:#f2eeee;color:#79504b}.empty{padding:18px 0;color:#778078}.toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px}.button{border:0;border-radius:22px;background:#263e35;color:white;padding:10px 16px;cursor:pointer}.error{color:#a33b32}.small{font-size:13px;color:#778078}@media(max-width:760px){.layout{grid-template-columns:1fr}aside{padding:14px}aside nav{display:flex;overflow:auto;gap:5px}aside a{white-space:nowrap;padding:10px}main{padding:18px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.panel{padding:15px}}
-  </style>
-</head>
-<body>
-  <div class="layout">
-    <aside>
-      <h2>SHOP</h2>
-      <p class="muted">ADMIN CONSOLE</p>
-      <nav>
-        <a href="/admin/">Dashboard</a>
-        <a href="#products">Products</a>
-        <a href="#orders">Orders</a>
-        <a href="#members">Members</a>
-        <a href="#settings">Settings</a>
-        <a href="/">View storefront ↗</a>
-      </nav>
-    </aside>
-    <main>
-      <div class="toolbar"><div><p class="muted">STORE OVERVIEW</p><h1>Dashboard</h1></div><button class="button" id="logout" type="button">Log out</button></div>
-      <p class="muted">Live data from the shop database</p>
-      <p id="loadError" class="error" role="status"></p>
-      <div class="grid">
-        <div class="card">Products<div class="num" id="productCount">—</div><span class="muted" id="activeProductCount">Loading…</span></div>
-        <div class="card">Orders<div class="num" id="orderCount">—</div><span class="muted">All orders</span></div>
-        <div class="card">Pending payments<div class="num" id="pendingPaymentCount">—</div><span class="muted">Unpaid orders</span></div>
-        <div class="card">Members<div class="num" id="memberCount">—</div><span class="muted">Customer accounts</span></div>
-      </div>
-      <section class="panel" id="products">
-        <div class="toolbar"><h2>Products</h2><span class="small" id="productSummary"></span></div>
-        <div class="table-wrap"><table><thead><tr><th>Product</th><th>Category</th><th>Status</th><th>Slug</th></tr></thead><tbody id="productRows"><tr><td colspan="4" class="empty">Loading products…</td></tr></tbody></table></div>
-      </section>
-      <section class="panel" id="orders">
-        <h2>Orders</h2>
-        <div class="table-wrap"><table><thead><tr><th>Order</th><th>Status</th><th>Payment</th><th>Total (CNY)</th><th>Created</th></tr></thead><tbody id="orderRows"><tr><td colspan="5" class="empty">Loading orders…</td></tr></tbody></table></div>
-      </section>
-      <section class="panel" id="members">
-        <h2>Members</h2>
-        <div class="table-wrap"><table><thead><tr><th>Name</th><th>Email</th><th>Email status</th><th>Joined</th></tr></thead><tbody id="memberRows"><tr><td colspan="4" class="empty">Loading members…</td></tr></tbody></table></div>
-      </section>
-      <section class="panel" id="settings"><h2>Settings</h2><p class="muted">Store settings are not connected yet.</p></section>
-    </main>
-  </div>
-  <script>
-    const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
-    const dateText = value => value ? escapeHtml(new Date(value.replace(" ","T")+"Z").toLocaleDateString()) : "—";
-    (async()=>{
-      const auth=await fetch("/api/admin/me");
-      if(!auth.ok){location.href="/login.html?next=admin";return;}
-      const account=await auth.json();
-      if(account.must_change_password){location.href="/admin/change-password.html";return;}
-      const response=await fetch("/api/admin/overview",{headers:{accept:"application/json"}});
-      const data=await response.json().catch(()=>({}));
-      if(!response.ok){document.getElementById("loadError").textContent="Shop data could not be loaded. Please refresh or sign in again.";return;}
-      document.getElementById("productCount").textContent=data.counts.products;
-      document.getElementById("activeProductCount").textContent=data.counts.active_products+" active products";
-      document.getElementById("orderCount").textContent=data.counts.orders;
-      document.getElementById("pendingPaymentCount").textContent=data.counts.pending_payments;
-      document.getElementById("memberCount").textContent=data.counts.members;
-      document.getElementById("productSummary").textContent=data.products.length+" shown";
-      document.getElementById("productRows").innerHTML=data.products.length?data.products.map(product=>`<tr><td>${escapeHtml(product.name||product.slug)}</td><td>${escapeHtml(product.category||"—")}</td><td><span class="status ${product.is_active?"":"off"}">${product.is_active?"Active":"Hidden"}</span></td><td>${escapeHtml(product.slug)}</td></tr>`).join(""):`<tr><td colspan="4" class="empty">No products found.</td></tr>`;
-      document.getElementById("memberRows").innerHTML=data.members.length?data.members.map(member=>`<tr><td>${escapeHtml(member.name||"—")}</td><td>${escapeHtml(member.email)}</td><td>${member.email_verified_at?"Verified":"Pending"}</td><td>${dateText(member.created_at)}</td></tr>`).join(""):`<tr><td colspan="4" class="empty">No customer accounts yet.</td></tr>`;
-      document.getElementById("orderRows").innerHTML=data.orders.length?data.orders.map(order=>`<tr><td>${escapeHtml(order.order_number)}</td><td>${escapeHtml(order.status)}</td><td>${escapeHtml(order.payment_status)}</td><td>${Number(order.total_cny||0).toFixed(2)}</td><td>${dateText(order.created_at)}</td></tr>`).join(""):`<tr><td colspan="5" class="empty">No orders yet.</td></tr>`;
-    })().catch(()=>{document.getElementById("loadError").textContent="Shop data could not be loaded. Please refresh the page.";});
-    document.getElementById("logout").onclick=async()=>{await fetch("/api/admin/logout",{method:"POST"});location.href="/login.html?next=admin";};
-  </script>
-</body>
-</html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SHOP Admin</title>
+<style>
+:root{font-family:Inter,Arial,sans-serif;color:#202820;background:#f5f6f4}*{box-sizing:border-box}body{margin:0}.layout{display:grid;grid-template-columns:235px 1fr;min-height:100vh}aside{background:#1f342c;color:white;padding:24px 18px}aside h2{font:25px Georgia;letter-spacing:4px}aside a{display:block;color:#dce6df;text-decoration:none;padding:12px 9px;border-radius:8px}aside a:hover,aside a.active{background:#ffffff1d}main{padding:30px;max-width:1400px;width:100%}.muted{color:#778078}.bar,.row{display:flex;align-items:center;justify-content:space-between;gap:14px}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:15px}.card,.panel{background:#fff;border:1px solid #e6e9e5;border-radius:14px}.card{padding:20px}.num{font-size:28px;font-weight:700;margin-top:8px}.panel{margin-top:20px;padding:20px}.panel h2{margin-top:0}.button{display:inline-block;border:0;border-radius:24px;background:#263e35;color:#fff;padding:10px 16px;text-decoration:none;cursor:pointer}.locale{padding:9px;border:1px solid #d9ded8;border-radius:9px;background:white}@media(max-width:760px){.layout{grid-template-columns:1fr}aside{padding:14px}nav{display:flex;overflow:auto;gap:4px}aside a{white-space:nowrap;padding:10px}main{padding:16px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style></head><body><div class="layout"><aside><h2>SHOP</h2><p class="muted">ADMIN CONSOLE</p><nav><a class="active" href="/admin/">Dashboard</a><a href="/admin/products.html">Products</a><a href="/admin/categories.html">Categories</a><a href="/admin/home.html">Homepage layout</a><a href="/admin/members.html">Members</a><a href="/">View storefront ↗</a></nav></aside><main>
+<div class="bar"><div><p class="muted">STORE OVERVIEW</p><h1>Dashboard</h1></div><div class="bar"><label for="adminLocale">Language</label><select class="locale" id="adminLocale"></select><button class="button" id="logout" type="button">Log out</button></div></div>
+<p class="muted">Current data from the shop database</p><p id="error" class="muted"></p>
+<div class="grid"><div class="card">Products<div class="num" id="products">—</div><span class="muted" id="activeProducts"></span></div><div class="card">Orders<div class="num" id="orders">—</div></div><div class="card">Pending payments<div class="num" id="payments">—</div></div><div class="card">Members<div class="num" id="members">—</div></div></div>
+<section class="panel"><div class="bar"><div><h2>Product catalog</h2><p class="muted">Browse and edit products already stored in the shop.</p></div><a class="button" href="/admin/products.html">Manage products</a></div><div id="productPreview" class="muted">Loading…</div></section>
+<section class="panel"><h2>Administration</h2><div class="bar"><a class="button" href="/admin/categories.html">Edit categories</a><a class="button" href="/admin/home.html">Configure homepage</a><a class="button" href="/admin/members.html">Manage member tiers</a></div></section>
+</main></div><script src="/admin/admin-common.js"></script><script>
+async function loadOverview(){const r=await fetch("/api/admin/overview?locale="+encodeURIComponent(getAdminLocale()));const d=await r.json().catch(()=>({}));if(!r.ok){document.getElementById("error").textContent="Unable to load shop data.";return;}document.getElementById("products").textContent=d.counts.products;document.getElementById("activeProducts").textContent=d.counts.active_products+" active";document.getElementById("orders").textContent=d.counts.orders;document.getElementById("payments").textContent=d.counts.pending_payments;document.getElementById("members").textContent=d.counts.members;document.getElementById("productPreview").innerHTML=d.products.slice(0,12).map(p=>`<div style="padding:9px 0;border-bottom:1px solid #eee">${escapeAdminHtml(p.name||p.slug)} <span class="muted">· ${escapeAdminHtml(p.category||"")}</span></div>`).join("")+`<p><a href="/admin/products.html">View all ${d.counts.products} products →</a></p>`;}
+(async()=>{if(await requireAdmin())await loadOverview();})().catch(()=>document.getElementById("error").textContent="Unable to load shop data.");window.addEventListener("adminlocalechange",loadOverview);
+document.getElementById("logout").onclick=logoutAdmin;
+</script></body></html>

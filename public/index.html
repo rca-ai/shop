@@ -14,9 +14,9 @@
 <body>
 <header class="topbar"><div class="shell" style="display:flex;align-items:center;justify-content:space-between;width:100%"><div class="brand" id="brand">SHOP</div><div class="actions"><select class="lang" id="locale" aria-label="Language"><option value="ko">한국어</option><option value="en">English</option><option value="th">ไทย</option><option value="vi">Tiếng Việt</option><option value="zh">中文</option></select><button class="iconbtn" aria-label="Search" onclick="document.getElementById('search').focus()">⌕</button><button class="iconbtn" aria-label="Account" onclick="openAccount()">♙</button><button class="iconbtn" aria-label="Cart" onclick="openCart()">▢ <span id="cartCount">0</span></button></div></div></header>
 <main class="shell">
-<section class="hero"><div class="heroCopy"><span class="eyebrow">CURATED FOR EVERYDAY LIVING</span><h1 id="tagline">Discover something you love.</h1><p>Thoughtful finds, fresh arrivals and everyday favorites — all in one place.</p><button class="cta" onclick="document.getElementById('catalog').scrollIntoView({behavior:'smooth'})">Explore collection ↗</button></div><div class="heroArt"><img src="https://images.unsplash.com/photo-1490481651871-ab68de25d43d?w=1200&auto=format&fit=crop&q=85" alt="Curated fashion collection"></div></section>
-<section class="section"><div class="sectionHead"><div><span class="eyebrow">THE EDIT</span><h2 id="bestTitle">Best sellers</h2></div><span class="sub">Curated picks</span></div><div class="featureRow" id="featured"></div></section>
-<section class="section" id="catalog"><div class="sectionHead"><div><span class="eyebrow">FIND YOUR NEXT FAVORITE</span><h2 id="catalogTitle">Explore all products</h2></div></div><input class="field" id="search" placeholder="Search products..." oninput="renderProducts()" style="max-width:420px"><div class="chips" id="categories"></div><div class="productGrid" id="products"></div><p class="sub" id="catalogCount"></p></section>
+<section class="hero" data-home-section="hero"><div class="heroCopy"><span class="eyebrow">CURATED FOR EVERYDAY LIVING</span><h1 id="tagline">Discover something you love.</h1><p>Thoughtful finds, fresh arrivals and everyday favorites — all in one place.</p><button class="cta" onclick="document.getElementById('catalog').scrollIntoView({behavior:'smooth'})">Explore collection ↗</button></div><div class="heroArt"><img src="https://images.unsplash.com/photo-1490481651871-ab68de25d43d?w=1200&auto=format&fit=crop&q=85" alt="Curated fashion collection"></div></section>
+<section class="section" data-home-section="featured"><div class="sectionHead"><div><span class="eyebrow">THE EDIT</span><h2 id="bestTitle">Best sellers</h2></div><span class="sub">Curated picks</span></div><div class="featureRow" id="featured"></div></section>
+<section class="section" id="catalog" data-home-section="catalog"><div class="sectionHead"><div><span class="eyebrow">FIND YOUR NEXT FAVORITE</span><h2 id="catalogTitle">Explore all products</h2></div></div><input class="field" id="search" placeholder="Search products..." oninput="renderProducts()" style="max-width:420px"><div class="chips" id="categories"></div><div class="productGrid" id="products"></div><p class="sub" id="catalogCount"></p></section>
 <footer class="footer"><div class="brand">SHOP</div><p>Global shopping, thoughtfully curated.</p><span>© 2026 SHOP · Customer support · Shipping · Returns · Privacy</span></footer>
 </main>
 <nav class="bottom"><button onclick="window.scrollTo({top:0,behavior:'smooth'})">⌂<br>Home</button><button onclick="document.getElementById('catalog').scrollIntoView({behavior:'smooth'})">▦<br>Shop</button><button onclick="openCart()">♡<br>Cart</button><button onclick="openAccount()">♙<br>Account</button></nav>
@@ -68,7 +68,7 @@ function openCart(){const t=words[locale];const html=cart.length?cart.map((x,i)=
 function checkout(){if(!cart.length&&selected)cart=[{product:selected,qty:1,color:'Default',size:'One size'}];openDrawer(locale==='ko'?'주문 방식 선택':'Choose checkout method','<p class="muted">Choose how you would like to place your order.</p><button class="primary" style="width:100%;margin:8px 0" onclick="location.href=\'/login.html\'">'+words[locale].account+'</button><button class="chip" style="width:100%" onclick="location.href=\'/checkout.html?mode=guest\'">'+words[locale].guest+'</button><p class="small muted">Checkout API and order persistence are part of the next implementation stage.</p>')}
 function openAccount(){openDrawer(words[locale].account,'<button class="primary" style="width:100%;margin:8px 0" onclick="location.href=\'/login.html\'">Sign in</button><button class="chip" style="width:100%" onclick="location.href=\'/register.html\'">Create account</button><button class="chip" style="width:100%;margin-top:8px" onclick="location.href=\'/tracking.html\'">Guest order lookup</button>')}
 function likeProduct(id){const p=demoProducts.find(x=>x.id===id);p.likes++;event.currentTarget.textContent='♥'}
-document.getElementById('locale').addEventListener('change',e=>{locale=e.target.value;currency={ko:'KRW',en:'USD',th:'THB',vi:'VND',zh:'CNY'}[locale];render()});
+document.getElementById('locale').addEventListener('change',e=>{locale=e.target.value;currency={ko:'KRW',en:'USD',th:'THB',vi:'VND',zh:'CNY'}[locale];render();loadHomepageLayout()});
 async function resolveProductImage(source){
   if(!source) return 'https://images.unsplash.com/photo-1490481651871-ab68de25d43d?w=900';
   try{
@@ -110,8 +110,22 @@ async function loadCatalogFromApi(){
     console.warn('Catalog API unavailable; showing sample catalog.', error);
   }
 }
+async function loadHomepageLayout(){
+  try{
+    const response=await fetch('/api/home-layout?locale='+encodeURIComponent(locale));
+    if(!response.ok)return;
+    const data=await response.json();
+    if(!Array.isArray(data.items))return;
+    const nodes={hero:document.querySelector('[data-home-section="hero"]'),featured:document.querySelector('[data-home-section="featured"]'),catalog:document.querySelector('[data-home-section="catalog"]')};
+    const headings={hero:document.getElementById('tagline'),featured:document.getElementById('bestTitle'),catalog:document.getElementById('catalogTitle')};
+    for(const node of Object.values(nodes))if(node)node.hidden=true;
+    const main=document.querySelector('main.shell'),footer=document.querySelector('.footer');
+    for(const section of data.items){const node=nodes[section.key];if(!node)continue;node.hidden=false;if(headings[section.key]&&section.title)headings[section.key].textContent=section.title;if(main&&footer)main.insertBefore(node,footer);}
+  }catch(error){console.warn('Homepage layout unavailable; using default sections.',error);}
+}
 render();
 loadCatalogFromApi();
+loadHomepageLayout();
 </script>
 </body>
 </html>).test(u.pathname)){

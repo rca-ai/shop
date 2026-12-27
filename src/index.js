@@ -1,4 +1,6 @@
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
+const SUPPORTED_LOCALES = ["ko","en","th","vi","zh"];
+const MEMBER_TIERS = ["regular","silver","gold","vip"];
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: JSON_HEADERS });
@@ -40,6 +42,12 @@ export default {
     if (path === "/api/categories" && request.method === "GET") {
       const result = await env.DB.prepare("SELECT id, parent_id, name_i18n_json, slug FROM categories WHERE is_active=1 ORDER BY sort_order, slug").all();
       return json({ items: result.results || [] });
+    }
+
+    if (path === "/api/home-layout" && request.method === "GET") {
+      const locale = SUPPORTED_LOCALES.includes(url.searchParams.get("locale")) ? url.searchParams.get("locale") : "ko";
+      const result = await env.DB.prepare("SELECT section_key,title_i18n_json,sort_order FROM homepage_sections WHERE is_active=1 ORDER BY sort_order,section_key").all();
+      return json({items:(result.results||[]).map(row=>({key:row.section_key,title:parseI18n(row.title_i18n_json,locale),sort_order:row.sort_order}))});
     }
 
     if (path === "/api/products" && request.method === "GET") {
@@ -151,6 +159,7 @@ export default {
     if (path === "/api/admin/overview" && request.method === "GET") {
       const admin = await getAdmin(request,env);
       if (!admin) return json({error:"unauthorized"},401);
+      const locale = SUPPORTED_LOCALES.includes(url.searchParams.get("locale")) ? url.searchParams.get("locale") : "ko";
       const [productCounts,memberCount,orderCounts,productRows,memberRows,orderRows] = await Promise.all([
         env.DB.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN is_active=1 THEN 1 ELSE 0 END) AS active FROM products").first(),
         env.DB.prepare("SELECT COUNT(*) AS total FROM users WHERE role='customer'").first(),
@@ -162,10 +171,159 @@ export default {
       return json({
         ok:true,
         counts:{products:Number(productCounts?.total||0),active_products:Number(productCounts?.active||0),members:Number(memberCount?.total||0),orders:Number(orderCounts?.total||0),pending_payments:Number(orderCounts?.pending||0)},
-        products:(productRows.results||[]).map(row=>({id:row.id,slug:row.slug,name:parseI18n(row.name_i18n_json,"ko"),category:parseI18n(row.category_name_i18n_json,"ko"),is_active:!!row.is_active,created_at:row.created_at})),
+        products:(productRows.results||[]).map(row=>({id:row.id,slug:row.slug,name:parseI18n(row.name_i18n_json,locale),category:parseI18n(row.category_name_i18n_json,locale),is_active:!!row.is_active,created_at:row.created_at})),
         members:memberRows.results||[],
         orders:orderRows.results||[]
       });
+    }
+
+    if (path === "/api/admin/products") {
+      const admin = await getAdmin(request,env);
+      if (!admin) return json({error:"unauthorized"},401);
+      if (request.method === "GET") {
+        const locale = SUPPORTED_LOCALES.includes(url.searchParams.get("locale")) ? url.searchParams.get("locale") : "ko";
+        const id = url.searchParams.get("id");
+        if (id) {
+          const product = await env.DB.prepare("SELECT * FROM products WHERE id=? LIMIT 1").bind(id).first();
+          if (!product) return json({error:"product_not_found"},404);
+          const [images,options] = await Promise.all([
+            env.DB.prepare("SELECT id,image_url,alt_i18n_json,sort_order,is_primary FROM product_images WHERE product_id=? ORDER BY is_primary DESC,sort_order").bind(id).all(),
+            env.DB.prepare("SELECT id,name_i18n_json,sort_order,required FROM product_options WHERE product_id=? ORDER BY sort_order").bind(id).all()
+          ]);
+          const optionRows = options.results||[];
+          const values = optionRows.length ? await env.DB.prepare("SELECT id,option_id,value_i18n_json,price_delta_cny,stock_quantity,sku,sort_order FROM option_values WHERE option_id IN (SELECT id FROM product_options WHERE product_id=?) ORDER BY sort_order").bind(id).all() : {results:[]};
+          return json({product,images:images.results||[],options:optionRows.map(option=>({...option,values:(values.results||[]).filter(value=>value.option_id===option.id)}))});
+        }
+        const result = await env.DB.prepare("SELECT p.id,p.slug,p.name_i18n_json,p.category_id,p.is_active,p.is_featured,p.created_at,c.name_i18n_json AS category_name_i18n_json,(SELECT image_url FROM product_images i WHERE i.product_id=p.id ORDER BY i.is_primary DESC,i.sort_order LIMIT 1) AS image_url FROM products p LEFT JOIN categories c ON c.id=p.category_id ORDER BY p.created_at DESC,p.slug").all();
+        return json({items:(result.results||[]).map(row=>({...row,name:parseI18n(row.name_i18n_json,locale),category:parseI18n(row.category_name_i18n_json,locale)}))});
+      }
+      if (request.method === "DELETE") {
+        const id = url.searchParams.get("id");
+        if (!id) return json({error:"product_id_required"},400);
+        const result = await env.DB.prepare("UPDATE products SET is_active=0,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(id).run();
+        return result.meta?.changes ? json({ok:true,removed:true}) : json({error:"product_not_found"},404);
+      }
+      if (request.method !== "POST" && request.method !== "PUT") return json({error:"method_not_allowed"},405);
+      const body = await request.json().catch(()=>null);
+      if (!body || typeof body !== "object") return json({error:"invalid_json"},400);
+      const id = request.method === "PUT" ? String(body.id||"") : crypto.randomUUID();
+      const slug = String(body.slug||"").trim().toLowerCase();
+      const nameI18n = normalizeI18n(body.name_i18n);
+      const summaryI18n = normalizeI18n(body.summary_i18n);
+      if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) return json({error:"invalid_slug",message:"Use lowercase letters, numbers, and hyphens for the product slug."},400);
+      if (!nameI18n.ko) return json({error:"product_name_required",message:"A Korean product name is required."},400);
+      const categoryId = String(body.category_id||"").trim()||null;
+      const numberOrNull = value => value===""||value===null||value===undefined ? null : Number(value);
+      const supplierPrice = numberOrNull(body.supplier_price_cny), salePrice = numberOrNull(body.sale_price_cny), discountPrice = numberOrNull(body.discount_price_cny);
+      if ([supplierPrice,salePrice,discountPrice].some(value=>value!==null&&(!Number.isFinite(value)||value<0))) return json({error:"invalid_price"},400);
+      const images = Array.isArray(body.images) ? body.images.slice(0,30).map(String).map(value=>value.trim()).filter(Boolean) : [];
+      if (images.some(value=>value.length>2048||(!value.startsWith("https://")&&!value.startsWith("/")))) return json({error:"invalid_image_url"},400);
+      const options = Array.isArray(body.options) ? body.options.slice(0,20) : [];
+      if (body.options!==undefined&&!Array.isArray(body.options)) return json({error:"invalid_options"},400);
+      if (request.method === "PUT" && !await env.DB.prepare("SELECT id FROM products WHERE id=? LIMIT 1").bind(id).first()) return json({error:"product_not_found"},404);
+      const statements = [];
+      if (request.method === "POST") {
+        statements.push(env.DB.prepare("INSERT INTO products (id,category_id,name_i18n_json,slug,summary_i18n_json,description_html,supplier_price_cny,sale_price_cny,discount_price_cny,show_supplier_price,show_sale_price,show_discount_price,stock_mode,is_featured,is_active) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,categoryId,JSON.stringify(nameI18n),slug,JSON.stringify(summaryI18n),String(body.description_html||"").slice(0,30000),supplierPrice,salePrice,discountPrice,body.show_supplier_price?1:0,body.show_sale_price===false?0:1,body.show_discount_price===false?0:1,body.stock_mode==="untracked"?"untracked":"tracked",body.is_featured?1:0,body.is_active===false?0:1));
+      } else {
+        if (!id) return json({error:"product_id_required"},400);
+        statements.push(env.DB.prepare("UPDATE products SET category_id=?,name_i18n_json=?,slug=?,summary_i18n_json=?,description_html=?,supplier_price_cny=?,sale_price_cny=?,discount_price_cny=?,show_supplier_price=?,show_sale_price=?,show_discount_price=?,stock_mode=?,is_featured=?,is_active=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(categoryId,JSON.stringify(nameI18n),slug,JSON.stringify(summaryI18n),String(body.description_html||"").slice(0,30000),supplierPrice,salePrice,discountPrice,body.show_supplier_price?1:0,body.show_sale_price===false?0:1,body.show_discount_price===false?0:1,body.stock_mode==="untracked"?"untracked":"tracked",body.is_featured?1:0,body.is_active===false?0:1,id));
+        statements.push(env.DB.prepare("DELETE FROM product_images WHERE product_id=?").bind(id));
+        statements.push(env.DB.prepare("DELETE FROM product_options WHERE product_id=?").bind(id));
+      }
+      images.forEach((image,index)=>statements.push(env.DB.prepare("INSERT INTO product_images (id,product_id,image_url,sort_order,is_primary) VALUES (?,?,?,?,?)").bind(crypto.randomUUID(),id,image,index,index===0?1:0)));
+      for (const [optionIndex,option] of options.entries()) {
+        const optionId = crypto.randomUUID();
+        const optionName = normalizeI18n(option?.name_i18n||option?.name);
+        if (!SUPPORTED_LOCALES.some(locale=>optionName[locale])) continue;
+        statements.push(env.DB.prepare("INSERT INTO product_options (id,product_id,name_i18n_json,sort_order,required) VALUES (?,?,?,?,?)").bind(optionId,id,JSON.stringify(optionName),optionIndex,option?.required===false?0:1));
+        for (const [valueIndex,value] of (Array.isArray(option?.values)?option.values.slice(0,100):[]).entries()) {
+          const valueI18n = normalizeI18n(value?.value_i18n||value?.value);
+          if (!SUPPORTED_LOCALES.some(locale=>valueI18n[locale])) continue;
+          const delta = Number(value?.price_delta_cny||0);
+          if (!Number.isFinite(delta)) return json({error:"invalid_option_price"},400);
+          const rawStock = value?.stock_quantity;
+          const stock = rawStock===""||rawStock===undefined||rawStock===null ? null : Number(rawStock);
+          if (stock!==null&&(!Number.isFinite(stock)||stock<0)) return json({error:"invalid_option_stock"},400);
+          statements.push(env.DB.prepare("INSERT INTO option_values (id,option_id,value_i18n_json,price_delta_cny,stock_quantity,sku,sort_order) VALUES (?,?,?,?,?,?,?)").bind(crypto.randomUUID(),optionId,JSON.stringify(valueI18n),delta,stock===null?null:Math.trunc(stock),value?.sku?String(value.sku).slice(0,100):null,valueIndex));
+        }
+      }
+      try {
+        const results = await env.DB.batch(statements);
+        if (request.method === "PUT" && !results[0]?.meta?.changes) return json({error:"product_not_found"},404);
+      } catch (error) {
+        if (String(error).includes("UNIQUE constraint failed")) return json({error:"duplicate_slug"},409);
+        if (String(error).includes("FOREIGN KEY constraint failed")) return json({error:"invalid_category"},400);
+        throw error;
+      }
+      return json({ok:true,id},request.method==="POST"?201:200);
+    }
+
+    if (path === "/api/admin/categories") {
+      const admin = await getAdmin(request,env);
+      if (!admin) return json({error:"unauthorized"},401);
+      if (request.method === "GET") {
+        const locale = SUPPORTED_LOCALES.includes(url.searchParams.get("locale")) ? url.searchParams.get("locale") : "ko";
+        const result = await env.DB.prepare("SELECT c.id,c.parent_id,c.name_i18n_json,c.slug,c.sort_order,c.is_active,COUNT(p.id) AS product_count FROM categories c LEFT JOIN products p ON p.category_id=c.id GROUP BY c.id ORDER BY c.sort_order,c.slug").all();
+        return json({items:(result.results||[]).map(row=>({...row,name:parseI18n(row.name_i18n_json,locale)}))});
+      }
+      if (request.method === "DELETE") {
+        const id = url.searchParams.get("id");
+        if (!id) return json({error:"category_id_required"},400);
+        const used = await env.DB.prepare("SELECT COUNT(*) AS total FROM products WHERE category_id=? AND is_active=1").bind(id).first();
+        if (Number(used?.total||0)>0) return json({error:"category_in_use",message:"Move or hide the active products in this category first."},409);
+        const result = await env.DB.prepare("UPDATE categories SET is_active=0 WHERE id=?").bind(id).run();
+        return result.meta?.changes ? json({ok:true}) : json({error:"category_not_found"},404);
+      }
+      if (request.method !== "POST" && request.method !== "PUT") return json({error:"method_not_allowed"},405);
+      const body = await request.json().catch(()=>null);
+      const id = request.method === "PUT" ? String(body?.id||"") : crypto.randomUUID();
+      const slug = String(body?.slug||"").trim().toLowerCase();
+      const nameI18n = normalizeI18n(body?.name_i18n);
+      if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)||!nameI18n.ko) return json({error:"invalid_category",message:"Enter a Korean name and a lowercase slug using hyphens."},400);
+      try {
+        const result = request.method === "POST"
+          ? await env.DB.prepare("INSERT INTO categories (id,parent_id,name_i18n_json,slug,sort_order,is_active) VALUES (?,NULL,?,?,?,?)").bind(id,JSON.stringify(nameI18n),slug,Math.trunc(Number(body.sort_order)||0),body.is_active===false?0:1).run()
+          : await env.DB.prepare("UPDATE categories SET name_i18n_json=?,slug=?,sort_order=?,is_active=? WHERE id=?").bind(JSON.stringify(nameI18n),slug,Math.trunc(Number(body.sort_order)||0),body.is_active===false?0:1,id).run();
+        if (request.method === "PUT" && !result.meta?.changes) return json({error:"category_not_found"},404);
+      } catch (error) {
+        if (String(error).includes("UNIQUE constraint failed")) return json({error:"duplicate_slug"},409);
+        throw error;
+      }
+      return json({ok:true,id},request.method==="POST"?201:200);
+    }
+
+    if (path === "/api/admin/home-layout") {
+      const admin = await getAdmin(request,env);
+      if (!admin) return json({error:"unauthorized"},401);
+      if (request.method === "GET") {
+        const result = await env.DB.prepare("SELECT section_key,title_i18n_json,sort_order,is_active FROM homepage_sections ORDER BY sort_order,section_key").all();
+        return json({items:result.results||[]});
+      }
+      if (request.method !== "PUT") return json({error:"method_not_allowed"},405);
+      const body = await request.json().catch(()=>({}));
+      if (!Array.isArray(body?.sections)||body.sections.length!==3||body.sections.some(section=>!section||typeof section!=="object")) return json({error:"invalid_sections"},400);
+      const allowed = new Set(["hero","featured","catalog"]);
+      const keys = body.sections.map(section=>String(section.section_key||""));
+      if (new Set(keys).size!==3||keys.some(key=>!allowed.has(key))) return json({error:"invalid_sections"},400);
+      const statements = body.sections.map((section,index)=>env.DB.prepare("UPDATE homepage_sections SET title_i18n_json=?,sort_order=?,is_active=?,updated_at=CURRENT_TIMESTAMP WHERE section_key=?").bind(JSON.stringify(normalizeI18n(section.title_i18n_json)),index+1,section.is_active?1:0,section.section_key));
+      await env.DB.batch(statements);
+      return json({ok:true});
+    }
+
+    if (path === "/api/admin/members") {
+      const admin = await getAdmin(request,env);
+      if (!admin) return json({error:"unauthorized"},401);
+      if (request.method === "GET") {
+        const result = await env.DB.prepare("SELECT id,email,name,email_verified_at,created_at,member_tier FROM users WHERE role='customer' ORDER BY created_at DESC").all();
+        return json({items:result.results||[]});
+      }
+      if (request.method !== "PATCH") return json({error:"method_not_allowed"},405);
+      const body = await request.json().catch(()=>({}));
+      const id = String(body?.id||"");
+      const tier = String(body?.member_tier||"");
+      if (!id||!MEMBER_TIERS.includes(tier)) return json({error:"invalid_member_tier"},400);
+      const result = await env.DB.prepare("UPDATE users SET member_tier=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND role='customer'").bind(tier,id).run();
+      return result.meta?.changes ? json({ok:true}) : json({error:"member_not_found"},404);
     }
 
     if (path === "/api/admin/login" && request.method === "POST") {
@@ -244,6 +402,11 @@ export default {
 };
 
 function safeJsonArray(value){try{const parsed=JSON.parse(value||"[]");return Array.isArray(parsed)?parsed:[];}catch{return [];}}
+
+function normalizeI18n(value){
+  const source = typeof value === "string" ? {ko:value} : value&&typeof value === "object" ? value : {};
+  return Object.fromEntries(SUPPORTED_LOCALES.map(locale=>[locale,String(source[locale]||"").trim().slice(0,10000)]));
+}
 
 function parseI18n(value, locale) {
   try {
