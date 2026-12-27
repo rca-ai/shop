@@ -238,6 +238,35 @@ export default {
       });
     }
 
+    if(path==="/api/admin/products/bulk"&&request.method==="PATCH"){
+      const admin=await getAdmin(request,env);
+      if(!admin)return json({error:"unauthorized"},401);
+      const body=await request.json().catch(()=>({}));
+      const locale=SUPPORTED_LOCALES.includes(body.locale)?body.locale:"ko";
+      const items=Array.isArray(body.items)?body.items.slice(0,100):[];
+      if(!items.length)return json({error:"items_required"},400);
+      const statements=[];
+      for(const item of items){
+        const id=String(item?.id||"");
+        const previous=await env.DB.prepare("SELECT id,name_i18n_json,summary_i18n_json FROM products WHERE id=? LIMIT 1").bind(id).first();
+        if(!previous)return json({error:"product_not_found",id},404);
+        const slug=String(item.slug||"").trim().toLowerCase();
+        if(!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug))return json({error:"invalid_slug",id},400);
+        const categoryId=String(item.category_id||"").trim()||null;
+        if(categoryId&&!await env.DB.prepare("SELECT id FROM categories WHERE id=? LIMIT 1").bind(categoryId).first())return json({error:"invalid_category",id},400);
+        const nameI18n=parseI18nObject(previous.name_i18n_json);
+        const summaryI18n=parseI18nObject(previous.summary_i18n_json);
+        nameI18n[locale]=String(item.name??nameI18n[locale]??"").trim().slice(0,10000);
+        summaryI18n[locale]=String(item.summary??summaryI18n[locale]??"").trim().slice(0,10000);
+        if(!nameI18n.ko)return json({error:"product_name_required",id},400);
+        const prices=[item.supplier_price_cny,item.sale_price_cny,item.discount_price_cny].map(value=>value===""||value===null||value===undefined?null:Number(value));
+        if(prices.some(value=>value!==null&&(!Number.isFinite(value)||value<0)))return json({error:"invalid_price",id},400);
+        statements.push(env.DB.prepare("UPDATE products SET slug=?,category_id=?,name_i18n_json=?,summary_i18n_json=?,supplier_price_cny=?,sale_price_cny=?,discount_price_cny=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(slug,categoryId,JSON.stringify(normalizeI18n(nameI18n)),JSON.stringify(normalizeI18n(summaryI18n)),...prices,id));
+      }
+      try{await env.DB.batch(statements);}catch(error){if(String(error).includes("UNIQUE constraint failed"))return json({error:"duplicate_slug"},409);if(String(error).includes("FOREIGN KEY constraint failed"))return json({error:"invalid_category"},400);throw error;}
+      return json({ok:true,updated:statements.length});
+    }
+
     if (path === "/api/admin/products") {
       const admin = await getAdmin(request,env);
       if (!admin) return json({error:"unauthorized"},401);
@@ -255,8 +284,8 @@ export default {
           const values = optionRows.length ? await env.DB.prepare("SELECT id,option_id,value_i18n_json,price_delta_cny,stock_quantity,sku,sort_order FROM option_values WHERE option_id IN (SELECT id FROM product_options WHERE product_id=?) ORDER BY sort_order").bind(id).all() : {results:[]};
           return json({product,images:images.results||[],options:optionRows.map(option=>({...option,values:(values.results||[]).filter(value=>value.option_id===option.id)}))});
         }
-        const result = await env.DB.prepare("SELECT p.id,p.slug,p.name_i18n_json,p.category_id,p.is_active,p.is_featured,p.created_at,c.name_i18n_json AS category_name_i18n_json,(SELECT image_url FROM product_images i WHERE i.product_id=p.id ORDER BY i.is_primary DESC,i.sort_order LIMIT 1) AS image_url FROM products p LEFT JOIN categories c ON c.id=p.category_id ORDER BY p.created_at DESC,p.slug").all();
-        return json({items:(result.results||[]).map(row=>({...row,name:parseI18n(row.name_i18n_json,locale),category:parseI18n(row.category_name_i18n_json,locale)}))});
+        const result = await env.DB.prepare("SELECT p.id,p.slug,p.name_i18n_json,p.summary_i18n_json,p.category_id,p.supplier_price_cny,p.sale_price_cny,p.discount_price_cny,p.is_active,p.is_featured,p.created_at,c.name_i18n_json AS category_name_i18n_json,(SELECT image_url FROM product_images i WHERE i.product_id=p.id ORDER BY i.is_primary DESC,i.sort_order LIMIT 1) AS image_url FROM products p LEFT JOIN categories c ON c.id=p.category_id ORDER BY p.created_at DESC,p.slug").all();
+        return json({items:(result.results||[]).map(row=>({...row,name:parseI18n(row.name_i18n_json,locale),summary:parseI18n(row.summary_i18n_json,locale),category:parseI18n(row.category_name_i18n_json,locale)}))});
       }
       if (request.method === "DELETE") {
         const id = url.searchParams.get("id");
@@ -501,6 +530,10 @@ function parseI18n(value, locale) {
   } catch {
     return "";
   }
+}
+
+function parseI18nObject(value){
+  try{const parsed=JSON.parse(value||"{}");return parsed&&typeof parsed==="object"&&!Array.isArray(parsed)?parsed:{ };}catch{return {};}
 }
 
 async function getCustomer(request,env){
