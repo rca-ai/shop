@@ -67,7 +67,13 @@ export default {
       query += " ORDER BY p.is_featured DESC,p.sales_count DESC,p.created_at DESC LIMIT ? OFFSET ?";
       binds.push(limit, offset);
       const result = await env.DB.prepare(query).bind(...binds).all();
-      return json({ items: (result.results || []).map(row => ({ ...row, name: parseI18n(row.name_i18n_json, locale), summary: parseI18n(row.summary_i18n_json, locale), description_html:parseI18n(row.description_i18n_json,locale)||row.description_html||"", category_name: parseI18n(row.category_name_i18n_json, locale), images: safeJsonArray(row.images_json), options: safeJsonArray(row.options_json).map(option => ({name:parseI18n(option.name_i18n_json,locale),required:!!option.required,values:(option.values||[]).map(value=>({value:parseI18n(value.value_i18n_json,locale),price_delta_cny:Number(value.price_delta_cny||0)}))})) })) });
+      return json({ items: (result.results || []).map(row => {
+        const koreanSummary=parseI18n(row.summary_i18n_json,"ko");
+        const derivedSupplierPrice=extractKoreanShippingPrice(koreanSummary);
+        const effectiveSalePrice=row.sale_price_cny??(derivedSupplierPrice===null?null:derivedSupplierPrice*2);
+        const effectivePrice=row.show_discount_price&&row.discount_price_cny!==null?row.discount_price_cny:(row.show_sale_price?effectiveSalePrice:null);
+        return {...row,supplier_price_cny:row.supplier_price_cny??derivedSupplierPrice,sale_price_cny:effectiveSalePrice,price_cny:effectivePrice,name:parseI18n(row.name_i18n_json,locale),summary:parseI18n(row.summary_i18n_json,locale),description_html:parseI18n(row.description_i18n_json,locale)||row.description_html||"",category_name:parseI18n(row.category_name_i18n_json,locale),images:safeJsonArray(row.images_json),options:safeJsonArray(row.options_json).map(option=>({name:parseI18n(option.name_i18n_json,locale),required:!!option.required,values:(option.values||[]).map(value=>({value:parseI18n(value.value_i18n_json,locale),price_delta_cny:Number(value.price_delta_cny||0)}))}))};
+      }) });
     }
 
     if (path === "/api/yupoo/image" && request.method === "GET") {
@@ -497,6 +503,60 @@ export default {
       return new Response(JSON.stringify({ok:true}),{status:200,headers:{...JSON_HEADERS,"set-cookie":"shop_admin=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0"}});
     }
     if (path.startsWith("/api/admin")) return json({error:"not_found"},404);
+    if(path==="/api/orders"&&request.method==="POST"){
+      const body=await request.json().catch(()=>null);
+      if(!body||typeof body!=="object")return json({error:"invalid_json"},400);
+      const locale=SUPPORTED_LOCALES.includes(body.locale)?body.locale:"ko";
+      const displayCurrency=["CNY","KRW","USD","THB","VND"].includes(body.display_currency)?body.display_currency:"KRW";
+      const rates={CNY:1,KRW:200,USD:0.14,THB:5,VND:3600};
+      const customer=body.customer&&typeof body.customer==="object"?body.customer:{};
+      const email=String(customer.email||"").trim().toLowerCase();
+      const name=String(customer.name||"").trim().slice(0,160);
+      const phone=String(customer.phone||"").trim().slice(0,80);
+      const postalCode=String(customer.postal_code||"").trim().slice(0,40);
+      const country=String(customer.country||"").trim().slice(0,100);
+      const address=String(customer.address||"").trim().slice(0,1000);
+      const additional=String(customer.additional||"").trim().slice(0,1000);
+      if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!name||!phone||!postalCode||!country||!address)return json({error:"customer_details_required"},400);
+      const items=Array.isArray(body.items)?body.items.slice(0,20):[];
+      if(!items.length)return json({error:"items_required"},400);
+      const orderLines=[];let subtotal=0;
+      for(const item of items){
+        const productId=String(item?.product_id||"");
+        const quantity=Math.trunc(Number(item?.quantity));
+        if(!productId||!Number.isInteger(quantity)||quantity<1||quantity>20)return json({error:"invalid_order_item"},400);
+        const product=await env.DB.prepare("SELECT id,name_i18n_json,summary_i18n_json,supplier_price_cny,sale_price_cny,discount_price_cny,show_sale_price,show_discount_price,stock_mode,(SELECT image_url FROM product_images i WHERE i.product_id=p.id ORDER BY i.is_primary DESC,i.sort_order LIMIT 1) AS image_url FROM products p WHERE p.id=? AND p.is_active=1 LIMIT 1").bind(productId).first();
+        if(!product)return json({error:"product_unavailable",product_id:productId},409);
+        const derived=extractKoreanShippingPrice(parseI18n(product.summary_i18n_json,"ko"));
+        const salePrice=product.sale_price_cny??(derived===null?null:derived*2);
+        const basePrice=product.show_discount_price&&product.discount_price_cny!==null?Number(product.discount_price_cny):(product.show_sale_price&&salePrice!==null?Number(salePrice):null);
+        if(basePrice===null||!Number.isFinite(basePrice)||basePrice<0)return json({error:"product_price_unavailable",product_id:productId},409);
+        const optionChoices=Array.isArray(item.options)?item.options.slice(0,20).map(String):[];
+        const options=(await env.DB.prepare("SELECT o.id,o.name_i18n_json,v.value_i18n_json,v.price_delta_cny FROM product_options o LEFT JOIN option_values v ON v.option_id=o.id WHERE o.product_id=? ORDER BY o.sort_order,v.sort_order").bind(productId).all()).results||[];
+        const optionSnapshot={};let optionDelta=0;
+        const optionIds=[...new Set(options.map(option=>option.id))];
+        if(optionChoices.length!==optionIds.length)return json({error:"product_options_required",product_id:productId},400);
+        for(let index=0;index<optionIds.length;index++){
+          const optionRows=options.filter(option=>option.id===optionIds[index]);
+          const selectedValue=optionChoices[index];
+          const match=optionRows.find(option=>parseI18n(option.value_i18n_json,locale)===selectedValue||parseI18n(option.value_i18n_json,"ko")===selectedValue);
+          if(!match)return json({error:"invalid_product_option",product_id:productId},400);
+          optionSnapshot[parseI18n(match.name_i18n_json,locale)||parseI18n(match.name_i18n_json,"ko")]=selectedValue;
+          optionDelta+=Number(match.price_delta_cny||0);
+        }
+        const unitPrice=basePrice+optionDelta;
+        orderLines.push({product_id:productId,name:parseI18n(product.name_i18n_json,locale)||parseI18n(product.name_i18n_json,"ko"),options:optionSnapshot,unit_price:unitPrice,quantity,line_total:unitPrice*quantity,image_url:product.image_url||null});
+        subtotal+=unitPrice*quantity;
+      }
+      const orderId=crypto.randomUUID();
+      const orderNumber="SHOP-"+new Date().toISOString().slice(0,10).replaceAll("-","")+"-"+crypto.randomUUID().slice(0,8).toUpperCase();
+      const customerSnapshot={name,email,phone,postal_code:postalCode,country,address,additional};
+      const sessionCustomer=await getCustomer(request,env);
+      const statements=[env.DB.prepare("INSERT INTO orders (id,order_number,user_id,guest_email,locale,display_currency,base_currency,exchange_rate,subtotal_cny,shipping_fee_cny,total_cny,total_display_amount,status,payment_status,customer_snapshot_json) VALUES (?,?,?,?,?,'CNY',?, ?,?,?,?,?,'pending_payment','unpaid',?)").bind(orderId,orderNumber,sessionCustomer?.id||null,sessionCustomer?null:email,locale,displayCurrency,rates[displayCurrency],subtotal,0,subtotal,subtotal*rates[displayCurrency],JSON.stringify(customerSnapshot))];
+      for(const line of orderLines)statements.push(env.DB.prepare("INSERT INTO order_items (id,order_id,product_id,product_name_snapshot,option_snapshot_json,unit_price_cny,quantity,line_total_cny,image_url_snapshot) VALUES (?,?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(),orderId,line.product_id,line.name,JSON.stringify(line.options),line.unit_price,line.quantity,line.line_total,line.image_url));
+      await env.DB.batch(statements);
+      return json({ok:true,order_id:orderId,order_number:orderNumber,total_cny:subtotal,total_display_amount:subtotal*rates[displayCurrency],display_currency:displayCurrency,payment_status:"unpaid"},201);
+    }
     if (path.startsWith("/api/orders") || path.startsWith("/api/payments") || path.startsWith("/api/shipping")) {
       return json({ error: "not_configured", message: "This endpoint is disabled until its production service is configured." }, 503);
     }
