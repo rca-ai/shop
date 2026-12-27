@@ -221,6 +221,8 @@ export default {
       const options = Array.isArray(body.options) ? body.options.slice(0,20) : [];
       if (body.options!==undefined&&!Array.isArray(body.options)) return json({error:"invalid_options"},400);
       if (request.method === "PUT" && !await env.DB.prepare("SELECT id FROM products WHERE id=? LIMIT 1").bind(id).first()) return json({error:"product_not_found"},404);
+      const previousImages = request.method === "PUT" ? await env.DB.prepare("SELECT image_url,alt_i18n_json FROM product_images WHERE product_id=?").bind(id).all() : {results:[]};
+      const previousAlt = new Map((previousImages.results||[]).map(image=>[image.image_url,image.alt_i18n_json||"{}"]));
       const statements = [];
       if (request.method === "POST") {
         statements.push(env.DB.prepare("INSERT INTO products (id,category_id,name_i18n_json,slug,summary_i18n_json,description_html,supplier_price_cny,sale_price_cny,discount_price_cny,show_supplier_price,show_sale_price,show_discount_price,stock_mode,is_featured,is_active) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,categoryId,JSON.stringify(nameI18n),slug,JSON.stringify(summaryI18n),String(body.description_html||"").slice(0,30000),supplierPrice,salePrice,discountPrice,body.show_supplier_price?1:0,body.show_sale_price===false?0:1,body.show_discount_price===false?0:1,body.stock_mode==="untracked"?"untracked":"tracked",body.is_featured?1:0,body.is_active===false?0:1));
@@ -230,7 +232,7 @@ export default {
         statements.push(env.DB.prepare("DELETE FROM product_images WHERE product_id=?").bind(id));
         statements.push(env.DB.prepare("DELETE FROM product_options WHERE product_id=?").bind(id));
       }
-      images.forEach((image,index)=>statements.push(env.DB.prepare("INSERT INTO product_images (id,product_id,image_url,sort_order,is_primary) VALUES (?,?,?,?,?)").bind(crypto.randomUUID(),id,image,index,index===0?1:0)));
+      images.forEach((image,index)=>statements.push(env.DB.prepare("INSERT INTO product_images (id,product_id,image_url,alt_i18n_json,sort_order,is_primary) VALUES (?,?,?,?,?,?)").bind(crypto.randomUUID(),id,image,previousAlt.get(image)||"{}",index,index===0?1:0)));
       for (const [optionIndex,option] of options.entries()) {
         const optionId = crypto.randomUUID();
         const optionName = normalizeI18n(option?.name_i18n||option?.name);
