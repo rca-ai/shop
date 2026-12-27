@@ -238,6 +238,18 @@ export default {
       });
     }
 
+    if(path==="/api/admin/products/bulk"&&request.method==="DELETE"){
+      const admin=await getAdmin(request,env);
+      if(!admin)return json({error:"unauthorized"},401);
+      const body=await request.json().catch(()=>({}));
+      const ids=Array.isArray(body.ids)?[...new Set(body.ids.map(id=>String(id||"")).filter(Boolean))].slice(0,100):[];
+      if(!ids.length)return json({error:"ids_required"},400);
+      const statements=ids.map(id=>env.DB.prepare("UPDATE products SET is_active=0,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(id));
+      const results=await env.DB.batch(statements);
+      const deleted=results.reduce((count,result)=>count+(result.meta?.changes||0),0);
+      return json({ok:true,deleted});
+    }
+
     if(path==="/api/admin/products/bulk"&&request.method==="PATCH"){
       const admin=await getAdmin(request,env);
       if(!admin)return json({error:"unauthorized"},401);
