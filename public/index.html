@@ -16,6 +16,7 @@
 <main class="shell">
 <section class="hero" data-home-section="hero"><div class="heroCopy"><span class="eyebrow" id="heroEyebrow">CURATED FOR EVERYDAY LIVING</span><h1 id="tagline">Discover something you love.</h1><p id="heroCopy">Thoughtful finds, fresh arrivals and everyday favorites — all in one place.</p><button class="cta" id="heroCta" onclick="document.getElementById('catalog').scrollIntoView({behavior:'smooth'})">Explore collection ↗</button></div><div class="heroArt"><img src="https://images.unsplash.com/photo-1490481651871-ab68de25d43d?w=1200&auto=format&fit=crop&q=85" alt="Curated fashion collection"></div></section>
 <section class="section" data-home-section="featured"><div class="sectionHead"><div><span class="eyebrow" id="featuredEyebrow">THE EDIT</span><h2 id="bestTitle">Best sellers</h2></div><span class="sub" id="featuredSub">Curated picks</span></div><div class="featureRow" id="featured"></div></section>
+<section class="section" data-home-section="likes"><div class="sectionHead"><div><span class="eyebrow">SHOP COMMUNITY</span><h2 id="likesTitle">Most loved</h2></div><span class="sub">♥</span></div><div class="featureRow" id="likedProducts"></div></section>
 <section class="section" id="catalog" data-home-section="catalog"><div class="sectionHead"><div><span class="eyebrow" id="catalogEyebrow">FIND YOUR NEXT FAVORITE</span><h2 id="catalogTitle">Explore all products</h2></div></div><input class="field" id="search" placeholder="Search products..." oninput="renderProducts()" style="max-width:420px"><div class="chips" id="categories"></div><div class="productGrid" id="products"></div><p class="sub" id="catalogCount"></p></section>
 <footer class="footer"><div class="brand">SHOP</div><p id="footerCopy">Global shopping, thoughtfully curated.</p><span id="footerLinks">© 2026 SHOP · Customer support · Shipping · Returns · Privacy</span></footer>
 </main>
@@ -115,21 +116,25 @@ async function loadCatalogFromApi(){
     console.warn('Catalog API unavailable; showing sample catalog.', error);
   }
 }
+let homepageSections=[];
+function applyHomepageCuration(){const featured=homepageSections.find(section=>section.key==='featured'),liked=homepageSections.find(section=>section.key==='likes');const pick=(section,fallback)=>{const ids=section?.product_ids||[];if(!ids.length)return fallback;const byId=new Map(demoProducts.map(product=>[String(product.id),product]));return ids.map(id=>byId.get(String(id))).filter(Boolean)};document.getElementById('featured').innerHTML=pick(featured,demoProducts.filter(p=>p.price!=null).slice(0,4)).slice(0,8).map(card).join('');document.getElementById('likedProducts').innerHTML=pick(liked,[...demoProducts].sort((a,b)=>b.likes-a.likes)).slice(0,8).map(card).join('');}
 async function loadHomepageLayout(){
   try{
     const response=await fetch('/api/home-layout?locale='+encodeURIComponent(locale));
     if(!response.ok)return;
     const data=await response.json();
     if(!Array.isArray(data.items))return;
-    const nodes={hero:document.querySelector('[data-home-section="hero"]'),featured:document.querySelector('[data-home-section="featured"]'),catalog:document.querySelector('[data-home-section="catalog"]')};
-    const headings={hero:document.getElementById('tagline'),featured:document.getElementById('bestTitle'),catalog:document.getElementById('catalogTitle')};
+    homepageSections=data.items;
+    const nodes={hero:document.querySelector('[data-home-section="hero"]'),featured:document.querySelector('[data-home-section="featured"]'),likes:document.querySelector('[data-home-section="likes"]'),catalog:document.querySelector('[data-home-section="catalog"]')};
+    const headings={hero:document.getElementById('tagline'),featured:document.getElementById('bestTitle'),likes:document.getElementById('likesTitle'),catalog:document.getElementById('catalogTitle')};
+    const hero=homepageSections.find(section=>section.key==='hero');if(hero?.image_url&&/^https:\/\//i.test(hero.image_url)){const image=document.querySelector('.heroArt img');if(image)image.src=hero.image_url;}
     for(const node of Object.values(nodes))if(node)node.hidden=true;
     const main=document.querySelector('main.shell'),footer=document.querySelector('.footer');
-    for(const section of data.items){const node=nodes[section.key];if(!node)continue;node.hidden=false;if(headings[section.key]&&section.title)headings[section.key].textContent=section.title;if(main&&footer)main.insertBefore(node,footer);}
+    for(const section of data.items){const node=nodes[section.key];if(!node)continue;node.hidden=false;if(headings[section.key]&&section.title)headings[section.key].textContent=section.title;if(main&&footer)main.insertBefore(node,footer);}applyHomepageCuration();
   }catch(error){console.warn('Homepage layout unavailable; using default sections.',error);}
 }
 render();
-loadCatalogFromApi();
+loadCatalogFromApi().then(applyHomepageCuration);
 loadHomepageLayout();
 </script>
 </body>

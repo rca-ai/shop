@@ -33,8 +33,9 @@ export default {
       const admin=await getAdmin(request,env);
       if(!admin)return json({error:"unauthorized"},401);
       const required=adminPermissionForPath(path);
+      if(required==="staff"&&admin.admin_level!=="super_admin")return json({error:"forbidden",required_permission:"super_admin"},403);
       const permissions=safeJsonArray(admin.admin_permissions_json);
-      if(!permissions.includes("all")&&!permissions.includes(required))return json({error:"forbidden",required_permission:required},403);
+      if(admin.admin_level!=="admin"&&!permissions.includes("all")&&!permissions.includes(required))return json({error:"forbidden",required_permission:required},403);
     }
 
     if (path === "/api/health" && request.method === "GET") {
@@ -80,8 +81,8 @@ export default {
 
     if (path === "/api/home-layout" && request.method === "GET") {
       const locale = SUPPORTED_LOCALES.includes(url.searchParams.get("locale")) ? url.searchParams.get("locale") : "ko";
-      const result = await env.DB.prepare("SELECT section_key,title_i18n_json,sort_order FROM homepage_sections WHERE is_active=1 ORDER BY sort_order,section_key").all();
-      return json({items:(result.results||[]).map(row=>({key:row.section_key,title:parseI18n(row.title_i18n_json,locale),sort_order:row.sort_order}))});
+      try{const result = await env.DB.prepare("SELECT h.section_key,h.title_i18n_json,h.sort_order,s.settings_json FROM homepage_sections h LEFT JOIN homepage_section_settings s ON s.section_key=h.section_key WHERE h.is_active=1 ORDER BY h.sort_order,h.section_key").all();return json({items:(result.results||[]).map(row=>({key:row.section_key,title:parseI18n(row.title_i18n_json,locale),sort_order:row.sort_order,...parseJsonObject(row.settings_json)}))});}
+      catch(error){if(!String(error?.message||error).includes("homepage_section_settings"))throw error;const result=await env.DB.prepare("SELECT section_key,title_i18n_json,sort_order FROM homepage_sections WHERE is_active=1 ORDER BY sort_order,section_key").all();return json({items:(result.results||[]).map(row=>({key:row.section_key,title:parseI18n(row.title_i18n_json,locale),sort_order:row.sort_order}))});}
     }
 
     if (path === "/api/products" && request.method === "GET") {
@@ -98,7 +99,8 @@ export default {
         FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.is_active=1`;
       const binds = [];
       if (category) { query += " AND p.category_id=?"; binds.push(category); }
-      query += " ORDER BY p.is_featured DESC,p.sales_count DESC,p.created_at DESC LIMIT ? OFFSET ?";
+      const sort=url.searchParams.get("sort")==="likes"?"p.likes_count DESC,p.created_at DESC":"p.is_featured DESC,p.sales_count DESC,p.created_at DESC";
+      query += " ORDER BY "+sort+" LIMIT ? OFFSET ?";
       binds.push(limit, offset);
       const result = await env.DB.prepare(query).bind(...binds).all();
       return json({ items: (result.results || []).map(row => {
@@ -441,16 +443,19 @@ export default {
       const admin = await getAdmin(request,env);
       if (!admin) return json({error:"unauthorized"},401);
       if (request.method === "GET") {
-        const result = await env.DB.prepare("SELECT section_key,title_i18n_json,sort_order,is_active FROM homepage_sections ORDER BY sort_order,section_key").all();
-        return json({items:result.results||[]});
+        const result = await env.DB.prepare("SELECT h.section_key,h.title_i18n_json,h.sort_order,h.is_active,s.settings_json FROM homepage_sections h LEFT JOIN homepage_section_settings s ON s.section_key=h.section_key ORDER BY h.sort_order,h.section_key").all();
+        return json({items:(result.results||[]).map(row=>({...row,...parseJsonObject(row.settings_json)}))});
       }
       if (request.method !== "PUT") return json({error:"method_not_allowed"},405);
       const body = await request.json().catch(()=>({}));
-      if (!Array.isArray(body?.sections)||body.sections.length!==3||body.sections.some(section=>!section||typeof section!=="object")) return json({error:"invalid_sections"},400);
-      const allowed = new Set(["hero","featured","catalog"]);
+      if (!Array.isArray(body?.sections)||body.sections.length!==4||body.sections.some(section=>!section||typeof section!=="object")) return json({error:"invalid_sections"},400);
+      const allowed = new Set(["hero","featured","catalog","likes"]);
       const keys = body.sections.map(section=>String(section.section_key||""));
       if (new Set(keys).size!==3||keys.some(key=>!allowed.has(key))) return json({error:"invalid_sections"},400);
-      const statements = body.sections.map((section,index)=>env.DB.prepare("UPDATE homepage_sections SET title_i18n_json=?,sort_order=?,is_active=?,updated_at=CURRENT_TIMESTAMP WHERE section_key=?").bind(JSON.stringify(normalizeI18n(section.title_i18n_json)),index+1,section.is_active?1:0,section.section_key));
+      const statements = body.sections.flatMap((section,index)=>[
+        env.DB.prepare("UPDATE homepage_sections SET title_i18n_json=?,sort_order=?,is_active=?,updated_at=CURRENT_TIMESTAMP WHERE section_key=?").bind(JSON.stringify(normalizeI18n(section.title_i18n_json)),index+1,section.is_active?1:0,section.section_key),
+        env.DB.prepare("INSERT INTO homepage_section_settings (section_key,settings_json,updated_at) VALUES (?,?,CURRENT_TIMESTAMP) ON CONFLICT(section_key) DO UPDATE SET settings_json=excluded.settings_json,updated_at=CURRENT_TIMESTAMP").bind(section.section_key,JSON.stringify({image_url:section.section_key==="hero"&&/^https:\/\//i.test(String(section.image_url||""))?String(section.image_url).slice(0,1000):undefined,product_ids:Array.isArray(section.product_ids)?[...new Set(section.product_ids.map(String))].slice(0,100):[]}))
+      ]);
       await env.DB.batch(statements);
       return json({ok:true});
     }
@@ -459,12 +464,20 @@ export default {
       const admin = await getAdmin(request,env);
       if (!admin) return json({error:"unauthorized"},401);
       if (request.method === "GET") {
-        const result = await env.DB.prepare("SELECT u.id,u.email,u.name,u.phone,u.postal_code,u.address1,u.address2,u.email_verified_at,u.created_at,u.member_tier,(SELECT COUNT(*) FROM orders o WHERE o.user_id=u.id OR lower(o.guest_email)=lower(u.email)) AS order_count,(SELECT COALESCE(SUM(o.total_cny),0) FROM orders o WHERE (o.user_id=u.id OR lower(o.guest_email)=lower(u.email)) AND o.payment_status='paid') AS paid_total_cny,(SELECT MAX(o.created_at) FROM orders o WHERE o.user_id=u.id OR lower(o.guest_email)=lower(u.email)) AS last_order_at FROM users u WHERE u.role='customer' ORDER BY u.created_at DESC").all();
-        return json({items:result.results||[]});
+        try{const result = await env.DB.prepare("SELECT u.id,u.email,u.name,u.phone,u.postal_code,u.address1,u.address2,u.email_verified_at,u.created_at,u.member_tier,u.admin_level,u.role,(SELECT COUNT(*) FROM orders o WHERE o.user_id=u.id OR lower(o.guest_email)=lower(u.email)) AS order_count,(SELECT COALESCE(SUM(o.total_cny),0) FROM orders o WHERE (o.user_id=u.id OR lower(o.guest_email)=lower(u.email)) AND o.payment_status='paid') AS paid_total_cny,(SELECT MAX(o.created_at) FROM orders o WHERE o.user_id=u.id OR lower(o.guest_email)=lower(u.email)) AS last_order_at FROM users u ORDER BY u.created_at DESC").all();return json({items:result.results||[]});}
+        catch(error){if(!String(error?.message||error).includes("admin_level"))throw error;const result=await env.DB.prepare("SELECT u.id,u.email,u.name,u.phone,u.postal_code,u.address1,u.address2,u.email_verified_at,u.created_at,u.member_tier,CASE WHEN u.role='admin' THEN 'super_admin' ELSE 'normal' END AS admin_level,u.role,(SELECT COUNT(*) FROM orders o WHERE o.user_id=u.id OR lower(o.guest_email)=lower(u.email)) AS order_count,(SELECT COALESCE(SUM(o.total_cny),0) FROM orders o WHERE (o.user_id=u.id OR lower(o.guest_email)=lower(u.email)) AND o.payment_status='paid') AS paid_total_cny,(SELECT MAX(o.created_at) FROM orders o WHERE o.user_id=u.id OR lower(o.guest_email)=lower(u.email)) AS last_order_at FROM users u ORDER BY u.created_at DESC").all();return json({items:result.results||[]});}
       }
       if (request.method !== "PATCH") return json({error:"method_not_allowed"},405);
       const body = await request.json().catch(()=>({}));
       const id = String(body?.id||"");
+      if(body?.admin_level!==undefined){
+        const level=String(body.admin_level);if(!id||!["super_admin","admin","normal"].includes(level))return json({error:"invalid_admin_level"},400);
+        if(admin.admin_level!=="super_admin")return json({error:"permission_change_forbidden"},403);
+        const target=await env.DB.prepare("SELECT id,admin_level FROM users WHERE id=?").bind(id).first();if(!target)return json({error:"member_not_found"},404);
+        if(id===admin.id&&target.admin_level!==level)return json({error:"cannot_change_own_level"},409);
+        if(target.admin_level==="super_admin"&&level!=="super_admin"){const count=await env.DB.prepare("SELECT COUNT(*) AS count FROM users WHERE admin_level='super_admin'").first();if(Number(count?.count||0)<=1)return json({error:"last_super_admin"},409);}
+        await env.DB.prepare("UPDATE users SET admin_level=?,role=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(level,level==="normal"?"customer":"admin",id).run();return json({ok:true});
+      }
       const tier = String(body?.member_tier||"");
       if (!id||!MEMBER_TIERS.includes(tier)) return json({error:"invalid_member_tier"},400);
       const result = await env.DB.prepare("UPDATE users SET member_tier=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND role='customer'").bind(tier,id).run();
@@ -473,8 +486,8 @@ export default {
 
     if(path==="/api/admin/staff"){
       if(request.method==="GET"){
-        const result=await env.DB.prepare("SELECT id,email,name,admin_permissions_json,created_at FROM users WHERE role='admin' ORDER BY created_at").all();
-        return json({items:(result.results||[]).map(row=>({...row,permissions:safeJsonArray(row.admin_permissions_json)}))});
+        try{const result=await env.DB.prepare("SELECT id,email,name,admin_level,admin_permissions_json,created_at FROM users WHERE role='admin' ORDER BY created_at").all();return json({items:(result.results||[]).map(row=>({...row,permissions:safeJsonArray(row.admin_permissions_json)}))});}
+        catch(error){if(!String(error?.message||error).includes("admin_level")&&!String(error?.message||error).includes("admin_permissions_json"))throw error;const result=await env.DB.prepare("SELECT id,email,name,'super_admin' AS admin_level,'[\"all\"]' AS admin_permissions_json,created_at FROM users WHERE role='admin' ORDER BY created_at").all();return json({items:(result.results||[]).map(row=>({...row,permissions:safeJsonArray(row.admin_permissions_json)}))});}
       }
       if(request.method!=="POST"&&request.method!=="PATCH")return json({error:"method_not_allowed"},405);
       const body=await request.json().catch(()=>({}));const allowedPermissions=["dashboard","products","catalog","homepage","members","orders","payments"];
@@ -489,7 +502,7 @@ export default {
       if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!name||!permissions.length)return json({error:"staff_fields_required"},400);
       const exists=await env.DB.prepare("SELECT id FROM users WHERE email=? LIMIT 1").bind(email).first();if(exists)return json({error:"email_already_exists"},409);
       const id=crypto.randomUUID();const temporaryPassword=Array.from(crypto.getRandomValues(new Uint8Array(18)),byte=>byte.toString(36).padStart(2,"0")).join("").slice(0,24);
-      await env.DB.prepare("INSERT INTO users (id,email,password_hash,name,role,must_change_password,admin_permissions_json) VALUES (?,?,?,?,'admin',1,?)").bind(id,email,await hashPassword(temporaryPassword),name,JSON.stringify(permissions)).run();
+      await env.DB.prepare("INSERT INTO users (id,email,password_hash,name,role,must_change_password,admin_level,admin_permissions_json) VALUES (?,?,?,?,'admin',1,'admin',?)").bind(id,email,await hashPassword(temporaryPassword),name,JSON.stringify(["all"])).run();
       return json({ok:true,id,email,temporary_password:temporaryPassword,must_change_password:true},201);
     }
 
@@ -503,7 +516,7 @@ export default {
         }
         const status=String(url.searchParams.get("status")||"");const paid=String(url.searchParams.get("payment_status")||"");
         const customerEmail=String(url.searchParams.get("customer")||"").trim().toLowerCase();
-        let query="SELECT o.id,o.order_number,o.user_id,o.guest_email,o.locale,o.display_currency,o.total_cny,o.total_display_amount,o.status,o.payment_status,o.created_at,o.customer_snapshot_json,u.name AS account_name,u.email AS account_email,(SELECT COUNT(*) FROM order_items i WHERE i.order_id=o.id) AS item_count FROM orders o LEFT JOIN users u ON u.id=o.user_id WHERE 1=1";const binds=[];if(customerEmail){query+=" AND (lower(o.guest_email)=? OR lower(u.email)=?)";binds.push(customerEmail,customerEmail)}if(status){query+=" AND o.status=?";binds.push(status)}if(paid){query+=" AND o.payment_status=?";binds.push(paid)}query+=" ORDER BY o.created_at DESC LIMIT 200";const result=await env.DB.prepare(query).bind(...binds).all();return json({items:(result.results||[]).map(order=>({...order,customer_snapshot:parseI18nObject(order.customer_snapshot_json)}))});
+        let query="SELECT o.id,o.order_number,o.user_id,o.guest_email,o.locale,o.display_currency,o.total_cny,o.total_display_amount,o.status,o.payment_status,o.created_at,o.customer_snapshot_json,u.name AS account_name,u.email AS account_email,(SELECT COUNT(*) FROM order_items i WHERE i.order_id=o.id) AS item_count,(SELECT json_group_array(json_object('name',i.product_name_snapshot,'quantity',i.quantity,'image_url',i.image_url_snapshot,'options',i.option_snapshot_json)) FROM order_items i WHERE i.order_id=o.id) AS items_json FROM orders o LEFT JOIN users u ON u.id=o.user_id WHERE 1=1";const binds=[];if(customerEmail){query+=" AND (lower(o.guest_email)=? OR lower(u.email)=?)";binds.push(customerEmail,customerEmail)}if(status){query+=" AND o.status=?";binds.push(status)}if(paid){query+=" AND o.payment_status=?";binds.push(paid)}query+=" ORDER BY o.created_at DESC LIMIT 200";const result=await env.DB.prepare(query).bind(...binds).all();return json({items:(result.results||[]).map(order=>({...order,customer_snapshot:parseI18nObject(order.customer_snapshot_json),items:safeJsonArray(order.items_json)}))});
       }
       if(request.method!=="PATCH")return json({error:"method_not_allowed"},405);
       const body=await request.json().catch(()=>({}));const id=String(body.id||"");const status=String(body.status||"");const paymentStatus=String(body.payment_status||"");
@@ -561,7 +574,8 @@ export default {
     if (path === "/api/admin/me" && request.method === "GET") {
       const admin = await getAdmin(request,env);
       if (!admin) return json({error:"unauthorized"},401);
-      return json({ok:true,email:admin.email,must_change_password:!!admin.must_change_password,permissions:safeJsonArray(admin.admin_permissions_json)});
+      const permissions=admin.admin_level==="super_admin"?["all"]:["dashboard","products","catalog","homepage","members","orders","payments"];
+      return json({ok:true,email:admin.email,must_change_password:!!admin.must_change_password,admin_level:admin.admin_level||"super_admin",is_super_admin:(admin.admin_level||"super_admin")==="super_admin",permissions});
     }
     if (path === "/api/admin/change-password" && request.method === "POST") {
       const admin = await getAdmin(request,env);
@@ -687,6 +701,8 @@ function parseI18nObject(value){
   try{const parsed=JSON.parse(value||"{}");return parsed&&typeof parsed==="object"&&!Array.isArray(parsed)?parsed:{ };}catch{return {};}
 }
 
+function parseJsonObject(value){return parseI18nObject(value);}
+
 function extractKoreanShippingPrice(value){
   const label="\uD55C\uAD6D\uBC30\uC1A1\uD0DD\uD3EC";
   const match=String(value||"").match(new RegExp(label+"\\s*:\\s*([0-9][0-9,]*)\\s*"+String.fromCharCode(0xC6D0)+"?"));
@@ -726,8 +742,8 @@ async function verifyPassword(password,stored){
 async function getAdmin(request,env){
   const token=cookieValue(request.headers.get("Cookie")||"","shop_admin");if(!token)return null;
   const hash=await sha256(token);
-  try{return await env.DB.prepare("SELECT u.id,u.email,u.password_hash,u.must_change_password,u.admin_permissions_json FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.role='admin' LIMIT 1").bind(hash,new Date().toISOString()).first();}
-  catch(error){if(!String(error?.message||error).includes("admin_permissions_json"))throw error;const admin=await env.DB.prepare("SELECT u.id,u.email,u.password_hash,u.must_change_password FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.role='admin' LIMIT 1").bind(hash,new Date().toISOString()).first();return admin?{...admin,admin_permissions_json:'["all"]'}:null;}
+  try{return await env.DB.prepare("SELECT u.id,u.email,u.password_hash,u.must_change_password,u.admin_permissions_json,u.admin_level FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.role='admin' LIMIT 1").bind(hash,new Date().toISOString()).first();}
+  catch(error){if(!String(error?.message||error).includes("admin_permissions_json")&&!String(error?.message||error).includes("admin_level"))throw error;const admin=await env.DB.prepare("SELECT u.id,u.email,u.password_hash,u.must_change_password FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.role='admin' LIMIT 1").bind(hash,new Date().toISOString()).first();return admin?{...admin,admin_permissions_json:'["all"]',admin_level:"super_admin"}:null;}
 }
 
 function adminPermissionForPath(path){
