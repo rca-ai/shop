@@ -55,7 +55,7 @@ export default {
       const limit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit")) || 24));
       const offset = Math.max(0, Number(url.searchParams.get("offset")) || 0);
       const category = url.searchParams.get("category");
-      let query = `SELECT p.id,p.slug,p.name_i18n_json,p.summary_i18n_json,p.description_html,p.supplier_price_cny,p.sale_price_cny,p.discount_price_cny,p.show_sale_price,p.show_discount_price,
+      let query = `SELECT p.id,p.slug,p.name_i18n_json,p.summary_i18n_json,p.description_html,p.description_i18n_json,p.supplier_price_cny,p.sale_price_cny,p.discount_price_cny,p.show_sale_price,p.show_discount_price,
         CASE WHEN p.show_discount_price=1 AND p.discount_price_cny IS NOT NULL THEN p.discount_price_cny ELSE p.sale_price_cny END AS price_cny,
         p.sales_count,p.likes_count,c.slug AS category_slug,c.name_i18n_json AS category_name_i18n_json,
         (SELECT image_url FROM product_images i WHERE i.product_id=p.id ORDER BY i.is_primary DESC,i.sort_order LIMIT 1) AS image_url,
@@ -67,7 +67,7 @@ export default {
       query += " ORDER BY p.is_featured DESC,p.sales_count DESC,p.created_at DESC LIMIT ? OFFSET ?";
       binds.push(limit, offset);
       const result = await env.DB.prepare(query).bind(...binds).all();
-      return json({ items: (result.results || []).map(row => ({ ...row, name: parseI18n(row.name_i18n_json, locale), summary: parseI18n(row.summary_i18n_json, locale), category_name: parseI18n(row.category_name_i18n_json, locale), images: safeJsonArray(row.images_json), options: safeJsonArray(row.options_json).map(option => ({name:parseI18n(option.name_i18n_json,locale),required:!!option.required,values:(option.values||[]).map(value=>({value:parseI18n(value.value_i18n_json,locale),price_delta_cny:Number(value.price_delta_cny||0)}))})) })) });
+      return json({ items: (result.results || []).map(row => ({ ...row, name: parseI18n(row.name_i18n_json, locale), summary: parseI18n(row.summary_i18n_json, locale), description_html:parseI18n(row.description_i18n_json,locale)||row.description_html||"", category_name: parseI18n(row.category_name_i18n_json, locale), images: safeJsonArray(row.images_json), options: safeJsonArray(row.options_json).map(option => ({name:parseI18n(option.name_i18n_json,locale),required:!!option.required,values:(option.values||[]).map(value=>({value:parseI18n(value.value_i18n_json,locale),price_delta_cny:Number(value.price_delta_cny||0)}))})) })) });
     }
 
     if (path === "/api/yupoo/image" && request.method === "GET") {
@@ -104,6 +104,67 @@ export default {
       const direct = candidates.find(x=>!x.includes("/square.")) || null;
       if (!direct) return json({error:"image_not_found"},404);
       return json({image_url:direct});
+    }
+
+    if (path === "/api/admin/yupoo/check" && request.method === "POST") {
+      const admin = await getAdmin(request,env);
+      if (!admin) return json({error:"unauthorized"},401);
+      const response = await fetch("https://koreafactory.x.yupoo.com/", {headers:{"user-agent":"Mozilla/5.0","accept":"text/html"}});
+      if (!response.ok) return json({error:"supplier_unavailable",status:response.status},502);
+      const html = await response.text();
+      const links = new Map();
+      for (const match of html.matchAll(/<a\b[^>]*href=["'](?:https?:\/\/koreafactory\.x\.yupoo\.com)?\/(?:albums\/)?(\d+)(?:\?[^"']*)?["'][^>]*>([\s\S]*?)<\/a>/gi)) {
+        const id=match[1], title=match[2].replace(/<[^>]*>/g," ").replace(/&amp;/g,"&").replace(/\s+/g," ").trim();
+        if (title && !links.has(id)) links.set(id,title.slice(0,240));
+      }
+      const existing = await env.DB.prepare("SELECT slug FROM products WHERE slug LIKE 'yf-%'").all();
+      const known = new Set((existing.results||[]).map(row=>row.slug.replace(/^yf-/,"")));
+      return json({items:[...links].filter(([id])=>!known.has(id)).map(([id,title])=>({id,title,url:`https://koreafactory.x.yupoo.com/albums/${id}`})), checked:links.size});
+    }
+
+    if (path === "/api/admin/translate" && request.method === "POST") {
+      const admin=await getAdmin(request,env);
+      if(!admin)return json({error:"unauthorized"},401);
+      const body=await request.json().catch(()=>({}));
+      const text=String(body.text||"").slice(0,5000);
+      const target=String(body.target||"");
+      if(!text||!SUPPORTED_LOCALES.includes(target)||target===String(body.source||"ko"))return json({error:"invalid_translation_request"},400);
+      const source=SUPPORTED_LOCALES.includes(body.source)?body.source:"ko";
+      const endpoint=new URL("https://translate.googleapis.com/translate_a/single");
+      endpoint.searchParams.set("client","gtx");endpoint.searchParams.set("sl",source);endpoint.searchParams.set("tl",target);endpoint.searchParams.set("dt","t");endpoint.searchParams.set("q",text);
+      const response=await fetch(endpoint,{headers:{"user-agent":"Mozilla/5.0"}});
+      if(!response.ok)return json({error:"translation_unavailable"},502);
+      const result=await response.json().catch(()=>null);
+      const translated=Array.isArray(result?.[0])?result[0].map(segment=>segment?.[0]||"").join(""):"";
+      if(!translated)return json({error:"translation_unavailable"},502);
+      return json({translated,target,source});
+    }
+
+    if (path === "/api/admin/yupoo/import" && request.method === "POST") {
+      const admin = await getAdmin(request,env);
+      if (!admin) return json({error:"unauthorized"},401);
+      const body=await request.json().catch(()=>({}));
+      const ids=Array.isArray(body.ids)?[...new Set(body.ids.map(value=>String(value)).filter(value=>/^\d{4,20}$/.test(value)))].slice(0,40):[];
+      if (!ids.length) return json({error:"no_items_selected"},400);
+      const existing=await env.DB.prepare("SELECT slug FROM products WHERE slug IN ("+ids.map(()=>"?").join(",")+")").bind(...ids.map(id=>"yf-"+id)).all();
+      const known=new Set((existing.results||[]).map(row=>row.slug));
+      const imported=[];
+      for (const id of ids) {
+        if (known.has("yf-"+id)) continue;
+        const response=await fetch(`https://koreafactory.x.yupoo.com/albums/${id}`,{headers:{"user-agent":"Mozilla/5.0","accept":"text/html"}});
+        if (!response.ok) continue;
+        const html=await response.text();
+        const titleRaw=html.match(/<meta[^>]+(?:property=["']og:title["'][^>]+content|content=["']([^"']+)["'][^>]+property=["']og:title["'])/i);
+        const title=String(titleRaw?.[1]||html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]||`Yupoo ${id}`).replace(/<[^>]*>/g,"").replace(/\s*[-|·].*$/," ").replace(/&amp;/g,"&").trim().slice(0,240);
+        const candidates=[...html.matchAll(/https?:[^"' <>]+/g)].map(match=>match[0].replaceAll("&amp;","&")).filter(value=>value.startsWith("https://photo.yupoo.com/koreafactory/")&&/\.(?:jpg|jpeg|png|webp)(?:[?#].*)?$/i.test(value));
+        const images=[...new Set(candidates.filter(value=>!value.includes("/square.")))].slice(0,30);
+        const productId="yf-"+id;
+        await env.DB.prepare("INSERT OR IGNORE INTO products (id,category_id,name_i18n_json,slug,summary_i18n_json,description_html,is_active) VALUES (?,NULL,?,?,?,'',0)").bind(productId,JSON.stringify({ko:title}),"yf-"+id,JSON.stringify({ko:"Yupoo supplier item — review price, category and translations before publishing."})).run();
+        await env.DB.prepare("UPDATE products SET description_html=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(`<p><a href="https://koreafactory.x.yupoo.com/albums/${id}" target="_blank" rel="noopener noreferrer">Supplier album</a></p>`,productId).run();
+        for (const [index,image] of images.entries()) await env.DB.prepare("INSERT OR IGNORE INTO product_images (id,product_id,image_url,alt_i18n_json,sort_order,is_primary) VALUES (?,?,?,?,?,?)").bind(`yf-img-${id}-${index}`,productId,image,JSON.stringify({ko:title}),index,index===0?1:0).run();
+        imported.push({id:productId,title,image_count:images.length});
+      }
+      return json({ok:true,imported});
     }
 
 
@@ -225,10 +286,10 @@ export default {
       const previousAlt = new Map((previousImages.results||[]).map(image=>[image.image_url,image.alt_i18n_json||"{}"]));
       const statements = [];
       if (request.method === "POST") {
-        statements.push(env.DB.prepare("INSERT INTO products (id,category_id,name_i18n_json,slug,summary_i18n_json,description_html,supplier_price_cny,sale_price_cny,discount_price_cny,show_supplier_price,show_sale_price,show_discount_price,stock_mode,is_featured,is_active) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,categoryId,JSON.stringify(nameI18n),slug,JSON.stringify(summaryI18n),String(body.description_html||"").slice(0,30000),supplierPrice,salePrice,discountPrice,body.show_supplier_price?1:0,body.show_sale_price===false?0:1,body.show_discount_price===false?0:1,body.stock_mode==="untracked"?"untracked":"tracked",body.is_featured?1:0,body.is_active===false?0:1));
+        statements.push(env.DB.prepare("INSERT INTO products (id,category_id,name_i18n_json,slug,summary_i18n_json,description_html,description_i18n_json,supplier_price_cny,sale_price_cny,discount_price_cny,show_supplier_price,show_sale_price,show_discount_price,stock_mode,is_featured,is_active) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(id,categoryId,JSON.stringify(nameI18n),slug,JSON.stringify(summaryI18n),sanitizeRichHtml(body.description_html),JSON.stringify(normalizeDescriptionI18n(body.description_i18n,body.description_html)),supplierPrice,salePrice,discountPrice,body.show_supplier_price?1:0,body.show_sale_price===false?0:1,body.show_discount_price===false?0:1,body.stock_mode==="untracked"?"untracked":"tracked",body.is_featured?1:0,body.is_active===false?0:1));
       } else {
         if (!id) return json({error:"product_id_required"},400);
-        statements.push(env.DB.prepare("UPDATE products SET category_id=?,name_i18n_json=?,slug=?,summary_i18n_json=?,description_html=?,supplier_price_cny=?,sale_price_cny=?,discount_price_cny=?,show_supplier_price=?,show_sale_price=?,show_discount_price=?,stock_mode=?,is_featured=?,is_active=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(categoryId,JSON.stringify(nameI18n),slug,JSON.stringify(summaryI18n),String(body.description_html||"").slice(0,30000),supplierPrice,salePrice,discountPrice,body.show_supplier_price?1:0,body.show_sale_price===false?0:1,body.show_discount_price===false?0:1,body.stock_mode==="untracked"?"untracked":"tracked",body.is_featured?1:0,body.is_active===false?0:1,id));
+        statements.push(env.DB.prepare("UPDATE products SET category_id=?,name_i18n_json=?,slug=?,summary_i18n_json=?,description_html=?,description_i18n_json=?,supplier_price_cny=?,sale_price_cny=?,discount_price_cny=?,show_supplier_price=?,show_sale_price=?,show_discount_price=?,stock_mode=?,is_featured=?,is_active=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(categoryId,JSON.stringify(nameI18n),slug,JSON.stringify(summaryI18n),sanitizeRichHtml(body.description_html),JSON.stringify(normalizeDescriptionI18n(body.description_i18n,body.description_html)),supplierPrice,salePrice,discountPrice,body.show_supplier_price?1:0,body.show_sale_price===false?0:1,body.show_discount_price===false?0:1,body.stock_mode==="untracked"?"untracked":"tracked",body.is_featured?1:0,body.is_active===false?0:1,id));
         statements.push(env.DB.prepare("DELETE FROM product_images WHERE product_id=?").bind(id));
         statements.push(env.DB.prepare("DELETE FROM product_options WHERE product_id=?").bind(id));
       }
@@ -408,6 +469,29 @@ function safeJsonArray(value){try{const parsed=JSON.parse(value||"[]");return Ar
 function normalizeI18n(value){
   const source = typeof value === "string" ? {ko:value} : value&&typeof value === "object" ? value : {};
   return Object.fromEntries(SUPPORTED_LOCALES.map(locale=>[locale,String(source[locale]||"").trim().slice(0,10000)]));
+}
+
+function sanitizeRichHtml(value){
+  let html=String(value||"").slice(0,30000).replace(/<(script|style|iframe|object|svg|math)[^>]*>[\s\S]*?<\/\1\s*>/gi,"");
+  html=html.replace(/<\/?([a-z0-9]+)\b([^>]*)>/gi,(tag,name,attributes)=>{
+    const lower=name.toLowerCase();
+    if(!["p","br","strong","b","em","i","u","ul","ol","li","blockquote","a"].includes(lower))return "";
+    if(tag.startsWith("</"))return `</${lower}>`;
+    if(lower==="a"){
+      const href=attributes.match(/\bhref\s*=\s*(["'])(.*?)\1/i)?.[2]||"";
+      if(!/^https:\/\//i.test(href))return "<a>";
+      return `<a href="${href.replace(/["<>]/g,"")}" target="_blank" rel="noopener noreferrer">`;
+    }
+    return lower==="br"?"<br>":`<${lower}>`;
+  });
+  return html;
+}
+
+function normalizeDescriptionI18n(value, fallback=""){
+  const source=value&&typeof value==="object"?value:{};
+  const output=Object.fromEntries(SUPPORTED_LOCALES.map(locale=>[locale,sanitizeRichHtml(source[locale]||"")]));
+  if(!output.ko)output.ko=sanitizeRichHtml(fallback);
+  return output;
 }
 
 function parseI18n(value, locale) {
