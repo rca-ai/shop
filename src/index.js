@@ -248,8 +248,9 @@ async function sha256(value){return b64u(await crypto.subtle.digest("SHA-256",ne
 async function hashPassword(password){
   const salt=crypto.getRandomValues(new Uint8Array(16));
   const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(password),"PBKDF2",false,["deriveBits"]);
-  const bits=await crypto.subtle.deriveBits({name:"PBKDF2",salt,iterations:310000,hash:"SHA-256"},key,256);
-  return "pbkdf2$310000$"+b64u(salt)+"$"+b64u(bits);
+  // Cloudflare Workers WebCrypto rejects PBKDF2 iteration counts above 100,000.
+  const bits=await crypto.subtle.deriveBits({name:"PBKDF2",salt,iterations:100000,hash:"SHA-256"},key,256);
+  return "pbkdf2$100000$"+b64u(salt)+"$"+b64u(bits);
 }
 async function verifyPassword(password,stored){
   try{

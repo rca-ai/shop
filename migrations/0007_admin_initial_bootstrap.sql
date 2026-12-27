@@ -5,7 +5,7 @@ INSERT INTO users (id, email, password_hash, name, role, must_change_password)
 SELECT
   'shop-admin-initial-20261227',
   'guidrthai@gmail.com',
-  'pbkdf2$310000$XwKIqNwVISMkSsjAzulLyQ$87kR8TMbW8OgUVA1e5idSo_Lqt7F1Mx4Qxc98zAXrQo',
+  'pbkdf2$100000$XwKIqNwVISMkSsjAzulLyQ$REXfuceCrleo1fmgxnCQny5FbqW2a9pMyPnbqpDzOWI',
   'Store Administrator',
   'admin',
   1
