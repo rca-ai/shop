@@ -1,4 +1,74 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SHOP Admin</title><style>:root{font-family:Inter,Arial;color:#202820;background:#f5f6f4}*{box-sizing:border-box}body{margin:0}.layout{display:grid;grid-template-columns:230px 1fr;min-height:100vh}aside{background:#1f342c;color:white;padding:25px 18px}aside h2{font:25px Georgia;letter-spacing:4px}aside a{display:block;color:#dce6df;text-decoration:none;padding:13px 8px;border-radius:8px}aside a:hover{background:#ffffff18}main{padding:32px;max-width:1250px}.muted{color:#778078}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:15px}.card{background:white;padding:20px;border-radius:14px;border:1px solid #e6e9e5}.num{font-size:28px;font-weight:700;margin-top:8px}.panel{margin-top:22px;background:white;border:1px solid #e6e9e5;border-radius:14px;padding:22px}@media(max-width:760px){.layout{grid-template-columns:1fr}aside{padding:14px}aside nav{display:flex;overflow:auto;gap:5px}aside a{white-space:nowrap;padding:10px}main{padding:18px}.grid{grid-template-columns:repeat(2,1fr)}}</style></head><body><div class="layout"><aside><h2>SHOP</h2><p class="muted">ADMIN CONSOLE</p><nav><a href="/admin/">Dashboard</a><a href="#products">Products</a><a href="#orders">Orders</a><a href="#members">Members</a><a href="#payments">Payments</a><a href="#settings">Settings</a><a href="/">View storefront ↗</a></nav></aside><main><p class="muted">OVERVIEW / DECEMBER 2026</p><h1>Dashboard</h1><button id="logout" style="float:right">Logout</button><p class="muted">Store performance overview</p><div class="grid"><div class="card">Today's orders<div class="num">—</div><span class="muted">Connect order API</span></div><div class="card">Sales today<div class="num">—</div><span class="muted">CNY base</span></div><div class="card">Pending payment<div class="num">—</div><span class="muted">Awaiting review</span></div><div class="card">Members<div class="num">—</div><span class="muted">Verified accounts</span></div></div><section class="panel" id="products"><h2>Product management</h2><p class="muted">Product creation, multilingual content, image upload, options, CNY pricing and visibility controls will connect to the secured admin API.</p><button onclick="location.href='/admin/products.html'">Add product +</button></section><section class="panel" id="orders"><h2>Orders & shipping</h2><p class="muted">Payment confirmation, status updates, carrier and tracking number management.</p></section><section class="panel" id="members"><h2>Members</h2><p class="muted">Verified members and guest order records.</p></section><section class="panel" id="payments"><h2>Payment settings</h2><p class="muted">Bank transfer accounts, QR images and per-method HTML instructions.</p></section><section class="panel" id="settings"><h2>Store settings</h2><p class="muted">Logo, shop name, locales, currency display, shipping rules and email configuration.</p></section><p class="muted">Prototype dashboard · Administrator-only page. Access is checked by the server before use.</p></main></div><script>
-(async()=>{const r=await fetch('/api/admin/me');if(!r.ok){location.href='/login.html?next=admin';return;}const d=await r.json();if(d.must_change_password){location.href='/admin/change-password.html';return;}})();
-document.getElementById('logout').onclick=async()=>{await fetch('/api/admin/logout',{method:'POST'});location.href='/login.html?next=admin';};
-</script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SHOP Admin</title>
+  <style>
+    :root{font-family:Inter,Arial,sans-serif;color:#202820;background:#f5f6f4}*{box-sizing:border-box}body{margin:0}.layout{display:grid;grid-template-columns:230px 1fr;min-height:100vh}aside{background:#1f342c;color:white;padding:25px 18px}aside h2{font:25px Georgia;letter-spacing:4px}aside a{display:block;color:#dce6df;text-decoration:none;padding:13px 8px;border-radius:8px}aside a:hover{background:#ffffff18}main{padding:32px;max-width:1400px;width:100%}.muted{color:#778078}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:15px}.card,.panel{background:white;border:1px solid #e6e9e5;border-radius:14px}.card{padding:20px}.num{font-size:28px;font-weight:700;margin-top:8px}.panel{margin-top:22px;padding:22px;scroll-margin-top:20px}.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:12px 10px;border-bottom:1px solid #edf0ec;vertical-align:top}th{font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#778078}.status{display:inline-block;padding:4px 9px;border-radius:999px;background:#e9f2ec;color:#244737;font-size:12px}.status.off{background:#f2eeee;color:#79504b}.empty{padding:18px 0;color:#778078}.toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px}.button{border:0;border-radius:22px;background:#263e35;color:white;padding:10px 16px;cursor:pointer}.error{color:#a33b32}.small{font-size:13px;color:#778078}@media(max-width:760px){.layout{grid-template-columns:1fr}aside{padding:14px}aside nav{display:flex;overflow:auto;gap:5px}aside a{white-space:nowrap;padding:10px}main{padding:18px}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.panel{padding:15px}}
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <aside>
+      <h2>SHOP</h2>
+      <p class="muted">ADMIN CONSOLE</p>
+      <nav>
+        <a href="/admin/">Dashboard</a>
+        <a href="#products">Products</a>
+        <a href="#orders">Orders</a>
+        <a href="#members">Members</a>
+        <a href="#settings">Settings</a>
+        <a href="/">View storefront ↗</a>
+      </nav>
+    </aside>
+    <main>
+      <div class="toolbar"><div><p class="muted">STORE OVERVIEW</p><h1>Dashboard</h1></div><button class="button" id="logout" type="button">Log out</button></div>
+      <p class="muted">Live data from the shop database</p>
+      <p id="loadError" class="error" role="status"></p>
+      <div class="grid">
+        <div class="card">Products<div class="num" id="productCount">—</div><span class="muted" id="activeProductCount">Loading…</span></div>
+        <div class="card">Orders<div class="num" id="orderCount">—</div><span class="muted">All orders</span></div>
+        <div class="card">Pending payments<div class="num" id="pendingPaymentCount">—</div><span class="muted">Unpaid orders</span></div>
+        <div class="card">Members<div class="num" id="memberCount">—</div><span class="muted">Customer accounts</span></div>
+      </div>
+      <section class="panel" id="products">
+        <div class="toolbar"><h2>Products</h2><span class="small" id="productSummary"></span></div>
+        <div class="table-wrap"><table><thead><tr><th>Product</th><th>Category</th><th>Status</th><th>Slug</th></tr></thead><tbody id="productRows"><tr><td colspan="4" class="empty">Loading products…</td></tr></tbody></table></div>
+      </section>
+      <section class="panel" id="orders">
+        <h2>Orders</h2>
+        <div class="table-wrap"><table><thead><tr><th>Order</th><th>Status</th><th>Payment</th><th>Total (CNY)</th><th>Created</th></tr></thead><tbody id="orderRows"><tr><td colspan="5" class="empty">Loading orders…</td></tr></tbody></table></div>
+      </section>
+      <section class="panel" id="members">
+        <h2>Members</h2>
+        <div class="table-wrap"><table><thead><tr><th>Name</th><th>Email</th><th>Email status</th><th>Joined</th></tr></thead><tbody id="memberRows"><tr><td colspan="4" class="empty">Loading members…</td></tr></tbody></table></div>
+      </section>
+      <section class="panel" id="settings"><h2>Settings</h2><p class="muted">Store settings are not connected yet.</p></section>
+    </main>
+  </div>
+  <script>
+    const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
+    const dateText = value => value ? escapeHtml(new Date(value.replace(" ","T")+"Z").toLocaleDateString()) : "—";
+    (async()=>{
+      const auth=await fetch("/api/admin/me");
+      if(!auth.ok){location.href="/login.html?next=admin";return;}
+      const account=await auth.json();
+      if(account.must_change_password){location.href="/admin/change-password.html";return;}
+      const response=await fetch("/api/admin/overview",{headers:{accept:"application/json"}});
+      const data=await response.json().catch(()=>({}));
+      if(!response.ok){document.getElementById("loadError").textContent="Shop data could not be loaded. Please refresh or sign in again.";return;}
+      document.getElementById("productCount").textContent=data.counts.products;
+      document.getElementById("activeProductCount").textContent=data.counts.active_products+" active products";
+      document.getElementById("orderCount").textContent=data.counts.orders;
+      document.getElementById("pendingPaymentCount").textContent=data.counts.pending_payments;
+      document.getElementById("memberCount").textContent=data.counts.members;
+      document.getElementById("productSummary").textContent=data.products.length+" shown";
+      document.getElementById("productRows").innerHTML=data.products.length?data.products.map(product=>`<tr><td>${escapeHtml(product.name||product.slug)}</td><td>${escapeHtml(product.category||"—")}</td><td><span class="status ${product.is_active?"":"off"}">${product.is_active?"Active":"Hidden"}</span></td><td>${escapeHtml(product.slug)}</td></tr>`).join(""):`<tr><td colspan="4" class="empty">No products found.</td></tr>`;
+      document.getElementById("memberRows").innerHTML=data.members.length?data.members.map(member=>`<tr><td>${escapeHtml(member.name||"—")}</td><td>${escapeHtml(member.email)}</td><td>${member.email_verified_at?"Verified":"Pending"}</td><td>${dateText(member.created_at)}</td></tr>`).join(""):`<tr><td colspan="4" class="empty">No customer accounts yet.</td></tr>`;
+      document.getElementById("orderRows").innerHTML=data.orders.length?data.orders.map(order=>`<tr><td>${escapeHtml(order.order_number)}</td><td>${escapeHtml(order.status)}</td><td>${escapeHtml(order.payment_status)}</td><td>${Number(order.total_cny||0).toFixed(2)}</td><td>${dateText(order.created_at)}</td></tr>`).join(""):`<tr><td colspan="5" class="empty">No orders yet.</td></tr>`;
+    })().catch(()=>{document.getElementById("loadError").textContent="Shop data could not be loaded. Please refresh the page.";});
+    document.getElementById("logout").onclick=async()=>{await fetch("/api/admin/logout",{method:"POST"});location.href="/login.html?next=admin";};
+  </script>
+</body>
+</html>

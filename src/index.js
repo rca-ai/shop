@@ -148,6 +148,26 @@ export default {
       return new Response(JSON.stringify({ok:true}),{status:200,headers:{...JSON_HEADERS,"set-cookie":"shop_session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0"}});
     }
 
+    if (path === "/api/admin/overview" && request.method === "GET") {
+      const admin = await getAdmin(request,env);
+      if (!admin) return json({error:"unauthorized"},401);
+      const [productCounts,memberCount,orderCounts,productRows,memberRows,orderRows] = await Promise.all([
+        env.DB.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN is_active=1 THEN 1 ELSE 0 END) AS active FROM products").first(),
+        env.DB.prepare("SELECT COUNT(*) AS total FROM users WHERE role='customer'").first(),
+        env.DB.prepare("SELECT COUNT(*) AS total,SUM(CASE WHEN payment_status='unpaid' THEN 1 ELSE 0 END) AS pending FROM orders").first(),
+        env.DB.prepare("SELECT p.id,p.slug,p.name_i18n_json,p.is_active,p.created_at,c.name_i18n_json AS category_name_i18n_json FROM products p LEFT JOIN categories c ON c.id=p.category_id ORDER BY p.created_at DESC,p.slug LIMIT 100").all(),
+        env.DB.prepare("SELECT id,email,name,email_verified_at,created_at FROM users WHERE role='customer' ORDER BY created_at DESC LIMIT 100").all(),
+        env.DB.prepare("SELECT id,order_number,status,payment_status,total_cny,created_at FROM orders ORDER BY created_at DESC LIMIT 100").all()
+      ]);
+      return json({
+        ok:true,
+        counts:{products:Number(productCounts?.total||0),active_products:Number(productCounts?.active||0),members:Number(memberCount?.total||0),orders:Number(orderCounts?.total||0),pending_payments:Number(orderCounts?.pending||0)},
+        products:(productRows.results||[]).map(row=>({id:row.id,slug:row.slug,name:parseI18n(row.name_i18n_json,"ko"),category:parseI18n(row.category_name_i18n_json,"ko"),is_active:!!row.is_active,created_at:row.created_at})),
+        members:memberRows.results||[],
+        orders:orderRows.results||[]
+      });
+    }
+
     if (path === "/api/admin/login" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
       const email = String(body.email || "").trim().toLowerCase();
