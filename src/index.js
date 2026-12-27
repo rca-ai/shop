@@ -133,10 +133,10 @@ export default {
       const endpoint=new URL("https://translate.googleapis.com/translate_a/single");
       endpoint.searchParams.set("client","gtx");endpoint.searchParams.set("sl",source);endpoint.searchParams.set("tl",target);endpoint.searchParams.set("dt","t");endpoint.searchParams.set("q",text);
       const response=await fetch(endpoint,{headers:{"user-agent":"Mozilla/5.0"}});
-      if(!response.ok)return json({error:"translation_unavailable"},502);
+      if(!response.ok)return json({error:"translation_unavailable",upstream_status:response.status},502);
       const result=await response.json().catch(()=>null);
       const translated=Array.isArray(result?.[0])?result[0].map(segment=>segment?.[0]||"").join(""):"";
-      if(!translated)return json({error:"translation_unavailable"},502);
+      if(!translated)return json({error:"translation_unavailable",upstream_status:response.status},502);
       return json({translated,target,source});
     }
 
