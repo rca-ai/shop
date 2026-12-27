@@ -726,7 +726,8 @@ async function verifyPassword(password,stored){
 async function getAdmin(request,env){
   const token=cookieValue(request.headers.get("Cookie")||"","shop_admin");if(!token)return null;
   const hash=await sha256(token);
-  return await env.DB.prepare("SELECT u.id,u.email,u.password_hash,u.must_change_password,u.admin_permissions_json FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.role='admin' LIMIT 1").bind(hash,new Date().toISOString()).first();
+  try{return await env.DB.prepare("SELECT u.id,u.email,u.password_hash,u.must_change_password,u.admin_permissions_json FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.role='admin' LIMIT 1").bind(hash,new Date().toISOString()).first();}
+  catch(error){if(!String(error?.message||error).includes("admin_permissions_json"))throw error;const admin=await env.DB.prepare("SELECT u.id,u.email,u.password_hash,u.must_change_password FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.role='admin' LIMIT 1").bind(hash,new Date().toISOString()).first();return admin?{...admin,admin_permissions_json:'["all"]'}:null;}
 }
 
 function adminPermissionForPath(path){
