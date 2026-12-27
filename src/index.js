@@ -177,10 +177,14 @@ export default {
       // was later removed or rotated. The secret is only needed for first bootstrap.
       const validAdminPassword = dbPasswordMatch || hashBootstrapMatch || plainBootstrapMatch;
       if (!admin || !validAdminPassword) {
+        // Keep the diagnostic aligned with the checks actually performed.
+        // An existing D1 account can authenticate with its own stored hash;
+        // this failure does not prove ADMIN_PASSWORD_HASH itself is wrong.
         const detail = email !== configuredEmail ? "admin_email_secret_mismatch"
           : !admin && !configuredHash && !bootstrapPassword ? "admin_bootstrap_password_missing"
           : !admin && !configuredHash ? "admin_password_hash_missing"
-          : "admin_password_hash_mismatch";
+          : !admin ? "admin_bootstrap_password_invalid"
+          : "admin_password_verification_failed";
         return json({ error: "invalid_credentials", detail }, 401);
       }
       const token = randomToken();
