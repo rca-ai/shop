@@ -144,5 +144,50 @@ document.getElementById("fetchAlbumImages").onclick=async()=>{const id=document.
 document.getElementById("translateSelected").onclick=async()=>{const button=document.getElementById("translateSelected"),rows=[...document.querySelectorAll("#rows tr[data-product-row]")].filter(row=>row.querySelector("[data-select-row]").checked),out=document.getElementById("bulkMessage");if(!rows.length){out.textContent="다국어로 입력할 상품을 먼저 선택하세요.";return;}button.disabled=true;let done=0;for(const row of rows){const name=row.querySelector("[data-display]")?.textContent||row.dataset.productRow;button.textContent=`번역 ${done+1}/${rows.length}`;out.textContent=`${name} 상품의 한국어 항목을 번역하고 저장하고 있습니다.`;try{await translateProduct(row.dataset.productRow);done++;}catch(error){out.textContent=`${name} 번역/저장 실패: ${error.message} (${done}개 완료)`;button.disabled=false;setMultiLabel();return;}}button.disabled=false;setMultiLabel();out.textContent=`${done}개 상품의 이름, 요약, 내용, 옵션을 번역해 저장했습니다.`;await loadProducts();};
 form.addEventListener("submit",async event=>{event.preventDefault();event.stopImmediatePropagation();const submit=form.querySelector('button[type="submit"]');submit.disabled=true;message.textContent="저장 중…";try{const name_i18n={},summary_i18n={},description_i18n={};for(const item of locales){name_i18n[item.code]=document.getElementById("name_"+item.code).value;summary_i18n[item.code]=document.getElementById("summary_"+item.code).value;description_i18n[item.code]=document.getElementById("description_"+item.code).innerHTML;}if(!name_i18n.ko.trim())throw new Error("한국어 상품명을 입력하세요.");const options=[];for(const card of document.querySelectorAll(".option-card")){const optionName=parseAdminI18n(card.dataset.nameI18n);if(editorLocale()==="ko")optionName.ko=card.querySelector(".option-name").value.trim();const values=[...card.querySelectorAll(".option-value")].map(row=>{const valueName=parseAdminI18n(row.dataset.valueI18n);if(editorLocale()==="ko")valueName.ko=row.querySelector(".value-ko").value.trim();return {value_i18n:valueName,price_delta_cny:Number(row.querySelector(".value-delta").value||0),stock_quantity:row.querySelector(".value-stock").value===""?null:Number(row.querySelector(".value-stock").value),sku:row.querySelector(".value-sku").value.trim()||null};});if(!optionName.ko||!values.length||values.some(value=>!value.value_i18n.ko))throw new Error("상품 옵션의 한국어 이름과 선택값을 확인하세요.");options.push({name_i18n:optionName,required:card.querySelector(".option-required").checked,values});}const id=document.getElementById("productId").value,body={id,slug:document.getElementById("slug").value,name_i18n,summary_i18n,description_i18n,description_html:description_i18n.ko,category_id:document.getElementById("categoryId").value,supplier_price_cny:document.getElementById("supplierPrice").value,sale_price_cny:document.getElementById("salePrice").value,discount_price_cny:document.getElementById("discountPrice").value,show_supplier_price:document.getElementById("showSupplierPrice").checked,show_sale_price:document.getElementById("showSalePrice").checked,show_discount_price:document.getElementById("showDiscountPrice").checked,stock_mode:document.getElementById("stockMode").value,images:document.getElementById("images").value.split(/\r?\n/).map(value=>value.trim()).filter(Boolean),options,is_featured:document.getElementById("featured").checked,is_active:document.getElementById("active").checked};const response=await fetch("/api/admin/products",{method:id?"PUT":"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)}),result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.message||result.error||`저장 실패 (${response.status})`);message.textContent=T("saved");await loadProducts();if(!id){document.getElementById("productId").value=result.id;document.getElementById("editorTitle").textContent=T("edit");document.getElementById("removeProduct").hidden=false;}}catch(error){message.textContent=error.message||"저장하지 못했습니다. 입력값과 연결 상태를 확인하세요.";}finally{submit.disabled=false;}},true);
 setMultiLabel();window.addEventListener("adminlocalechange",()=>{setMultiLabel();document.querySelectorAll("[data-i18n]").forEach(node=>{node.textContent=T(node.dataset.i18n);});});
-</script></body></html>
+</script>
+<style id="product-editor-space-optimization">
+/* Denser product editor: preserve all fields and behavior, reduce vertical scrolling. */
+#editor{padding:9px!important;margin:8px 0!important}
+#editor>.bar:first-child{margin-bottom:4px!important;gap:6px!important}
+#editor>.bar:first-child h2{font-size:16px!important;line-height:1.2!important;margin:0 0 2px!important}
+#editor>.bar:first-child p{font-size:10px!important;line-height:1.2!important;margin:0!important}
+#productForm{display:flex;flex-direction:column;gap:4px!important}
+#productForm>.grid{gap:5px!important;row-gap:4px!important}
+#productForm label{font-size:11px!important;line-height:1.15!important;margin:2px 0 1px!important}
+#productForm input:not([type=checkbox]),#productForm select{min-height:30px!important;height:30px!important;padding:4px 7px!important;font-size:11px!important}
+#productForm textarea{padding:5px 7px!important;font-size:11px!important;line-height:1.3!important}
+#productForm .editor-section-heading{margin:3px 0 0!important;min-height:0!important}
+#productForm .editor-section-heading h3{font-size:13px!important;line-height:1.2!important;margin:2px 0!important}
+#productForm #names input{height:30px!important}
+#productForm #summaries textarea{height:48px!important;min-height:48px!important}
+#productForm .small{font-size:10px!important;line-height:1.2!important;margin:2px 0!important}
+#productForm .rich-toolbar{padding:2px 4px!important;gap:1px!important;min-height:29px!important}
+#productForm .rich-toolbar button{height:24px!important;min-width:24px!important;padding:1px 4px!important;font-size:10px!important}
+#productForm .rich-toolbar select{height:24px!important;min-height:24px!important;padding:2px 4px!important;font-size:10px!important}
+#productForm .toolbar-divider{height:14px!important;margin:0 2px!important}
+#productForm #descriptions{gap:4px!important}
+#productForm .rich{height:125px!important;min-height:125px!important;max-height:170px!important;padding:6px 7px!important;font-size:11px!important;line-height:1.4!important;overflow:auto!important}
+#productForm .rich-status{padding:2px 6px!important;font-size:9px!important}
+#productForm .editor-prices{grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:5px!important}
+#productForm .editor-price-flags{grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:3px!important}
+#productForm .editor-publish-flags{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:4px!important}
+#productForm .inline{align-items:center!important;gap:4px!important;font-size:10px!important}
+#productForm .inline input[type=checkbox]{width:13px!important;height:13px!important;margin:0!important}
+#productForm #images{height:48px!important;min-height:48px!important}
+#productForm .option-card{padding:5px!important;margin:3px 0!important}
+#productForm .option-value{gap:4px!important}
+#productForm .editor-actions{position:sticky;bottom:0;z-index:6;background:#fff;padding:6px 0 2px!important;margin-top:3px!important}
+#productForm .editor-actions .button{padding:7px 12px!important;font-size:11px!important}
+@media(max-width:760px){
+ #editor{padding:8px!important}
+ #productForm .editor-identifiers,#productForm .editor-prices{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+ #productForm .editor-price-flags,#productForm .editor-publish-flags{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+ #productForm .rich{height:115px!important;min-height:115px!important}
+}
+@media(max-width:420px){
+ #productForm .editor-identifiers,#productForm .editor-prices{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+ #productForm .editor-price-flags,#productForm .editor-publish-flags{grid-template-columns:1fr 1fr!important}
+}
+</style>
+</body></html>
 \n<style>#rows tr[data-product-row] td:nth-child(1){width:4%}#rows tr[data-product-row] td:nth-child(2){width:5%}#rows tr[data-product-row] td:nth-child(3){width:3%}#rows tr[data-product-row] td:nth-child(4){width:14%}#rows tr[data-product-row] td:nth-child(5){width:8%}#rows tr[data-product-row] td:nth-child(6){width:11%}#rows tr[data-product-row] td:nth-child(7),#rows tr[data-product-row] td:nth-child(8),#rows tr[data-product-row] td:nth-child(9){width:7%}#rows tr[data-product-row] td:nth-child(10){width:13%}#rows tr[data-product-row] td:nth-child(11){width:7%}#rows tr[data-product-row] td:nth-child(12){width:7%}@media(max-width:760px){.product-copy-grid{grid-template-columns:1fr}}@media(min-width:761px){.product-copy-grid{grid-template-columns:minmax(260px,1fr) minmax(420px,2fr)}}@media(max-width:900px){.order-customer-grid{grid-template-columns:1fr 1fr}}</style>
