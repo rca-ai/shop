@@ -215,25 +215,33 @@ export default {
       const admin=await getAdmin(request,env);
       if(!admin)return json({error:"unauthorized"},401);
       const body=await request.json().catch(()=>({}));
-      const id=String(body.product_id||"");
-      if(!id)return json({error:"product_id_required"},400);
+      const id=String(body.product_id||"").trim();
+      if(!id)return json({error:"product_id_required",message:"상품을 먼저 저장해 주세요."},400);
       const product=await env.DB.prepare("SELECT slug,name_i18n_json,description_html,description_i18n_json FROM products WHERE id=? LIMIT 1").bind(id).first();
-      if(!product)return json({error:"product_not_found"},404);
+      if(!product)return json({error:"product_not_found",message:"저장된 상품을 찾지 못했습니다."},404);
       const descriptions=parseI18nObject(product.description_i18n_json);
       const source=String(descriptions.ko||product.description_html||"");
-      const albumId=product.slug.match(/^yf-(\d{4,20})$/)?.[1]||source.match(/koreafactory\.x\.yupoo\.com\/albums\/(\d{4,20})/)?.[1];
-      if(!albumId)return json({error:"yupoo_album_not_found",message:"상품 설명에서 Yupoo 앨범 주소를 찾지 못했습니다."},400);
-      const response=await fetch(`https://koreafactory.x.yupoo.com/albums/${albumId}`,{headers:{"user-agent":"Mozilla/5.0","accept":"text/html"}});
-      if(!response.ok)return json({error:"yupoo_unavailable",upstream_status:response.status},502);
+      const slug=String(product.slug||"");
+      const albumId=slug.match(/(?:^|-)yf-(\\d{4,20})(?:$|-)/)?.[1]||slug.match(/^yf?(\\d{4,20})$/)?.[1]||source.match(/koreafactory\\.x\\.yupoo\\.com\\/(?:albums\\/)?(\\d{4,20})/)?.[1];
+      if(!albumId)return json({error:"yupoo_album_not_found",message:"상품 주소에서 Yupoo 앨범 번호를 찾지 못했습니다. 상품 주소가 yf-숫자 형식인지 확인해 주세요."},400);
+      let response;
+      try { response=await fetch(`https://koreafactory.x.yupoo.com/albums/${albumId}`,{headers:{"user-agent":"Mozilla/5.0","accept":"text/html"}}); }
+      catch { return json({error:"yupoo_unavailable",message:"Yupoo 앨범에 연결하지 못했습니다."},502); }
+      if(!response.ok)return json({error:"yupoo_unavailable",upstream_status:response.status,message:`Yupoo 응답 오류 (${response.status})`},502);
       const html=await response.text();
-      const candidates=[...html.matchAll(/https?:[^"' <>]+/g)].map(match=>match[0].replaceAll("&amp;","&")).filter(value=>value.startsWith("https://photo.yupoo.com/koreafactory/")&&/\.(?:jpg|jpeg|png|webp)(?:[?#].*)?$/i.test(value));
-      const albumImages=[...new Set(candidates.filter(value=>!value.includes("/square.")))].slice(0,30);
+      // Yupoo embeds image URLs in HTML attributes and JSON; normalize escaped and protocol-relative forms.
+      const normalized=html.replaceAll("\\\\/", "/").replaceAll("&amp;","&").replaceAll("\\u002F","/");
+      const raw=[...normalized.matchAll(/(?:https?:)?\\/\\/photo\\.yupoo\\.com\\/koreafactory\\/[A-Za-z0-9_-]+\\/(?:[A-Za-z0-9_.-]+\\.(?:jpg|jpeg|png|webp))/gi)].map(match=>match[0].startsWith("//")?"https:"+match[0]:match[0]);
+      const candidates=[...new Set(raw.map(value=>value.replace(/[?#].*$/,"")))];
+      // Prefer original hashed image files (e.g. 0d49de8c.jpg) over generated medium/square thumbnails.
+      const originals=candidates.filter(value=>!/\\/(?:medium|square|small|thumb|thumbnail)\\.(?:jpg|jpeg|png|webp)$/i.test(value));
+      const pool=originals.length?originals:candidates;
+      const albumImages=pool.slice(0,30);
       const current=await env.DB.prepare("SELECT image_url FROM product_images WHERE product_id=? ORDER BY sort_order").bind(id).all();
-      const existing=new Set((current.results||[]).map(row=>row.image_url));
+      const existing=new Set((current.results||[]).map(row=>String(row.image_url||"").replace(/[?#].*$/,"")));
       const additions=albumImages.filter(image=>!existing.has(image)).slice(0,Math.max(0,30-existing.size));
       return json({ok:true,found:albumImages.length,added:additions.length,images:additions});
     }
-
 
     if (path === "/api/auth/register" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
