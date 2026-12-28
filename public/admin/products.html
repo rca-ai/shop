@@ -39,6 +39,40 @@
  #productForm .inline input[type=checkbox]{margin:1px 0 0}
 }
 @media(max-width:420px){#productForm .editor-prices{grid-template-columns:repeat(2,minmax(0,1fr))}#productForm .editor-price-flags{grid-template-columns:1fr 1fr}}
+</style><style id="product-editor-compact-refinement">
+/* Compact product editor: reduce vertical waste while keeping controls readable. */
+#editor{padding:12px!important;margin:10px 0!important}
+#editor>.bar:first-child{gap:8px!important}
+#editor>.bar:first-child h2{font-size:17px!important;line-height:1.3!important}
+#editor>.bar:first-child p{font-size:11px!important}
+#productForm{gap:7px!important}
+#productForm>.grid{gap:8px!important}
+#productForm label{font-size:12px!important;line-height:1.25!important;margin:3px 0 2px!important}
+#productForm input:not([type=checkbox]),#productForm select{min-height:34px!important;padding:6px 8px!important;font-size:12px!important}
+#productForm textarea{font-size:12px!important;padding:7px 8px!important}
+#productForm #names input{height:34px!important}
+#productForm #summaries textarea{height:58px!important;min-height:58px!important}
+#productForm .rich{min-height:175px!important;height:175px!important;max-height:260px!important;overflow:auto!important;padding:8px 9px!important;font-size:12px!important;line-height:1.5!important}
+#productForm .rich-editor{min-width:0}
+#productForm .rich-toolbar{flex-wrap:wrap;gap:2px!important;padding:4px 5px!important}
+#productForm .rich-toolbar button{min-width:27px!important;height:28px!important}
+#productForm .rich-toolbar select{min-height:28px!important}
+#productForm #images{height:66px!important;min-height:66px!important}
+#productForm .option-card{padding:8px!important;margin:5px 0!important}
+#productForm .option-value{gap:6px!important}
+#productForm .editor-section-heading{margin:5px 0 0!important}
+#productForm .editor-actions{position:sticky;bottom:0;z-index:5;background:#fff;padding:8px 0 2px;margin-top:5px!important}
+#productForm .editor-actions .button{padding:8px 14px!important;font-size:12px!important}
+@media(max-width:760px){
+ #editor{padding:10px!important}
+ #productForm .editor-identifiers,#productForm .editor-prices{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+ #productForm .editor-price-flags,#productForm .editor-publish-flags{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+ #productForm .rich{height:160px!important;min-height:160px!important}
+}
+@media(max-width:420px){
+ #productForm .editor-identifiers,#productForm .editor-prices{grid-template-columns:1fr!important}
+ #productForm .editor-price-flags,#productForm .editor-publish-flags{grid-template-columns:1fr 1fr!important}
+}
 </style></head><body>
 <div class="layout"><aside><h2>SHOP</h2><p class="muted" data-i18n="admin">관리자</p><nav><a href="/admin/" data-i18n="dashboard">대시보드</a><a class="active" href="/admin/products.html" data-i18n="products">상품</a><a href="/admin/categories.html" data-i18n="categories">카테고리</a><a href="/admin/home.html" data-i18n="homepage">초기화면 구성</a><a href="/admin/members.html" data-i18n="members">회원</a></nav></aside><main>
 <div class="bar"><div><p class="muted" data-i18n="catalog">상품 관리</p><h1 data-i18n="products">상품</h1></div><div class="bar"><label for="adminLocale" data-i18n="language">언어</label><select class="locale" id="adminLocale"></select><button class="button" id="logout" data-i18n="logout">로그아웃</button></div></div>
