@@ -260,6 +260,50 @@ export default {
       return json({ok:true,found:albumImages.length,added:additions.length,images:additions});
     }
 
+    if (path === "/api/admin/yupoo/backfill-images" && request.method === "POST") {
+      const admin=await getAdmin(request,env);
+      if(!admin)return json({error:"unauthorized"},401);
+      const body=await request.json().catch(()=>({}));
+      const limit=Math.min(40,Math.max(1,Number(body.limit)||40));
+      const products=await env.DB.prepare(`SELECT p.id,p.slug,p.description_html,p.description_i18n_json,p.name_i18n_json,
+        (SELECT COUNT(*) FROM product_images i WHERE i.product_id=p.id) AS image_count
+        FROM products p WHERE (SELECT COUNT(*) FROM product_images i WHERE i.product_id=p.id)=1
+        ORDER BY p.created_at DESC LIMIT ?`).bind(limit).all();
+      const results=[];let imported=0,failed=0,skipped=0;
+      for(const product of products.results||[]){
+        const descriptions=parseI18nObject(product.description_i18n_json);
+        const source=String(descriptions.ko||product.description_html||"");
+        const idMatch=String(product.slug||"").match(/^yf-(\d{4,20})$/)||source.match(/koreafactory\.x\.yupoo\.com\/(?:albums\/)?(\d{4,20})/);
+        const albumId=idMatch?.[1];
+        if(!albumId){failed++;results.push({product_id:product.id,slug:product.slug,status:"failed",error:"yupoo_album_not_found",message:"상품 설명 또는 상품 주소에서 Yupoo 앨범 번호를 찾지 못했습니다."});continue;}
+        const pageUrls=[`https://koreafactory.x.yupoo.com/${albumId}?uid=1`,`https://koreafactory.x.yupoo.com/${albumId}`,`https://koreafactory.x.yupoo.com/albums/${albumId}?uid=1`,`https://koreafactory.x.yupoo.com/albums/${albumId}`];
+        let html="",lastStatus=0,finalUrl="",lastError="",attempts=[];
+        for(const pageUrl of pageUrls){
+          try{const response=await fetch(pageUrl,{headers:{"user-agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36","accept":"text/html,application/xhtml+xml","referer":"https://koreafactory.x.yupoo.com/"}});
+            lastStatus=response.status;attempts.push({url:pageUrl,status:response.status,ok:response.ok});
+            if(response.ok){html=await response.text();finalUrl=response.url||pageUrl;break;}
+          }catch(error){lastError=String(error?.message||error);attempts.push({url:pageUrl,error:lastError});}
+        }
+        if(!html){failed++;results.push({product_id:product.id,slug:product.slug,status:"failed",error:"yupoo_unavailable",message:"Yupoo 앨범 페이지에 접속하지 못했습니다.",diagnostics:{stage:"album_fetch",album_id:albumId,http_status:lastStatus,attempts,last_error:lastError}});continue;}
+        const normalized=html.replaceAll("\\\\/","/").replaceAll("&amp;","&").replaceAll("\\\\u002F","/").replaceAll("\\\\u003A",":");
+        const pattern=/(?:https?:)?\\?\\/\\?\\/photo\\.yupoo\\.com\\?\\/koreafactory\\?\\/[A-Za-z0-9_-]+\\?\\/[A-Za-z0-9_.-]+\\.(?:jpg|jpeg|png|webp)(?:\\?[^"'<>\\s]*)?/gi;
+        const candidates=[...normalized.matchAll(pattern)].map(match=>{const value=match[0].replaceAll("\\\\/","/").replaceAll("\\\\u002F","/");return value.startsWith("//")?"https:"+value:value.startsWith("http")?value:"https:"+value;});
+        const unique=[...new Set(candidates)];
+        const originals=unique.filter(value=>!/\\/(?:medium|square|small|thumb|thumbnail)\\.(?:jpg|jpeg|png|webp)(?:[?#].*)?$/i.test(value));
+        const images=(originals.length?originals:unique).slice(0,40);
+        if(!images.length){failed++;const lower=normalized.toLowerCase();results.push({product_id:product.id,slug:product.slug,status:"failed",error:"yupoo_images_not_found",message:"앨범 페이지에서 이미지 주소를 찾지 못했습니다.",diagnostics:{stage:"image_extract",album_id:albumId,final_url:finalUrl,http_status:lastStatus,html_length:html.length,photo_domain_present:lower.includes("photo.yupoo.com"),captcha_or_block_marker:/captcha|verify you are human|access denied|cloudflare/i.test(lower),page_title:(html.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i)?.[1]||"").replace(/<[^>]*>/g," ").trim().slice(0,160)}});continue;}
+        const current=await env.DB.prepare("SELECT image_url FROM product_images WHERE product_id=?").bind(product.id).all();
+        const existing=new Set((current.results||[]).map(row=>String(row.image_url||"").replace(/[?#].*$/,"")));
+        const additions=images.filter(image=>!existing.has(image.replace(/[?#].*$/,""))).slice(0,39);
+        if(!additions.length){skipped++;results.push({product_id:product.id,slug:product.slug,status:"skipped",found:images.length,added:0,message:"새로 추가할 이미지가 없습니다."});continue;}
+        const title=parseI18n(product.name_i18n_json,"ko")||product.slug;
+        const statements=additions.map((image,index)=>env.DB.prepare("INSERT OR IGNORE INTO product_images (id,product_id,image_url,alt_i18n_json,sort_order,is_primary) VALUES (?,?,?,?,?,0)").bind(crypto.randomUUID(),product.id,image,JSON.stringify({ko:title}),1+index));
+        await env.DB.batch(statements);
+        imported+=additions.length;results.push({product_id:product.id,slug:product.slug,status:"success",found:images.length,added:additions.length});
+      }
+      return json({ok:true,scanned:(products.results||[]).length,imported_images:imported,failed_products:failed,skipped_products:skipped,results});
+    }
+
     if (path === "/api/auth/register" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
       const email = String(body.email || "").trim().toLowerCase();
