@@ -222,7 +222,7 @@ export default {
       const descriptions=parseI18nObject(product.description_i18n_json);
       const source=String(descriptions.ko||product.description_html||"");
       const slug=String(product.slug||"");
-      const albumId=slug.match(/(?:^|-)yf-(\\d{4,20})(?:$|-)/)?.[1]||slug.match(/^yf?(\\d{4,20})$/)?.[1]||source.match(/koreafactory\\.x\\.yupoo\\.com\\/(?:albums\\/)?(\\d{4,20})/)?.[1];
+      const albumId=slug.match(/(?:^|-)yf-(\d{4,20})(?:$|-)/)?.[1]||slug.match(/^yf?(\d{4,20})$/)?.[1]||source.match(/koreafactory\.x\.yupoo\.com\/(?:albums\/)?(\d{4,20})/)?.[1];
       if(!albumId)return json({error:"yupoo_album_not_found",message:"상품 주소에서 Yupoo 앨범 번호를 찾지 못했습니다. 상품 주소가 yf-숫자 형식인지 확인해 주세요."},400);
       let response;
       try { response=await fetch(`https://koreafactory.x.yupoo.com/albums/${albumId}`,{headers:{"user-agent":"Mozilla/5.0","accept":"text/html"}}); }
@@ -230,11 +230,11 @@ export default {
       if(!response.ok)return json({error:"yupoo_unavailable",upstream_status:response.status,message:`Yupoo 응답 오류 (${response.status})`},502);
       const html=await response.text();
       // Yupoo embeds image URLs in HTML attributes and JSON; normalize escaped and protocol-relative forms.
-      const normalized=html.replaceAll("\\/", "/").replaceAll("&amp;","&").replaceAll("\\u002F","/");
-      const raw=[...normalized.matchAll(/(?:https?:)?\\/\\/photo\\.yupoo\\.com\\/koreafactory\\/[A-Za-z0-9_-]+\\/(?:[A-Za-z0-9_.-]+\\.(?:jpg|jpeg|png|webp))/gi)].map(match=>match[0].startsWith("//")?"https:"+match[0]:match[0]);
+      const normalized=html.replaceAll("\/", "/").replaceAll("&amp;","&").replaceAll("\\u002F","/");
+      const raw=[...normalized.matchAll(/(?:https?:)?\/\/photo\.yupoo\.com\/koreafactory\/[A-Za-z0-9_-]+\/(?:[A-Za-z0-9_.-]+\.(?:jpg|jpeg|png|webp))/gi)].map(match=>match[0].startsWith("//")?"https:"+match[0]:match[0]);
       const candidates=[...new Set(raw.map(value=>value.replace(/[?#].*$/,"")))];
       // Prefer original hashed image files (e.g. 0d49de8c.jpg) over generated medium/square thumbnails.
-      const originals=candidates.filter(value=>!/\\/(?:medium|square|small|thumb|thumbnail)\\.(?:jpg|jpeg|png|webp)$/i.test(value));
+      const originals=candidates.filter(value=>!/\/(?:medium|square|small|thumb|thumbnail)\.(?:jpg|jpeg|png|webp)$/i.test(value));
       const pool=originals.length?originals:candidates;
       const albumImages=pool.slice(0,30);
       const current=await env.DB.prepare("SELECT image_url FROM product_images WHERE product_id=? ORDER BY sort_order").bind(id).all();
