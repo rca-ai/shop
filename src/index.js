@@ -230,7 +230,7 @@ export default {
       if(!response.ok)return json({error:"yupoo_unavailable",upstream_status:response.status,message:`Yupoo 응답 오류 (${response.status})`},502);
       const html=await response.text();
       // Yupoo embeds image URLs in HTML attributes and JSON; normalize escaped and protocol-relative forms.
-      const normalized=html.replaceAll("\\\\/", "/").replaceAll("&amp;","&").replaceAll("\\u002F","/");
+      const normalized=html.replaceAll("\\/", "/").replaceAll("&amp;","&").replaceAll("\\u002F","/");
       const raw=[...normalized.matchAll(/(?:https?:)?\\/\\/photo\\.yupoo\\.com\\/koreafactory\\/[A-Za-z0-9_-]+\\/(?:[A-Za-z0-9_.-]+\\.(?:jpg|jpeg|png|webp))/gi)].map(match=>match[0].startsWith("//")?"https:"+match[0]:match[0]);
       const candidates=[...new Set(raw.map(value=>value.replace(/[?#].*$/,"")))];
       // Prefer original hashed image files (e.g. 0d49de8c.jpg) over generated medium/square thumbnails.
