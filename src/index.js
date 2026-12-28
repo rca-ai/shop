@@ -487,7 +487,7 @@ export default {
       if (!Array.isArray(body?.sections)||body.sections.length!==4||body.sections.some(section=>!section||typeof section!=="object")) return json({error:"invalid_sections"},400);
       const allowed = new Set(["hero","featured","catalog","likes"]);
       const keys = body.sections.map(section=>String(section.section_key||""));
-      if (new Set(keys).size!==3||keys.some(key=>!allowed.has(key))) return json({error:"invalid_sections"},400);
+      if (new Set(keys).size!==4||keys.length!==4||keys.some(key=>!allowed.has(key))||["hero","featured","catalog","likes"].some(key=>!keys.includes(key))) return json({error:"invalid_sections",message:"홈페이지 구성은 hero, featured, catalog, likes 네 항목이 각각 한 번씩 있어야 합니다.",received:keys},400);
       const statements = body.sections.flatMap((section,index)=>[
         env.DB.prepare("UPDATE homepage_sections SET title_i18n_json=?,sort_order=?,is_active=?,updated_at=CURRENT_TIMESTAMP WHERE section_key=?").bind(JSON.stringify(normalizeI18n(section.title_i18n_json)),index+1,section.is_active?1:0,section.section_key),
         env.DB.prepare("INSERT INTO homepage_section_settings (section_key,settings_json,updated_at) VALUES (?,?,CURRENT_TIMESTAMP) ON CONFLICT(section_key) DO UPDATE SET settings_json=excluded.settings_json,updated_at=CURRENT_TIMESTAMP").bind(section.section_key,JSON.stringify({image_url:section.section_key==="hero"&&/^https:\/\//i.test(String(section.image_url||""))?String(section.image_url).slice(0,1000):undefined,product_ids:Array.isArray(section.product_ids)?[...new Set(section.product_ids.map(String))].slice(0,100):[]}))
