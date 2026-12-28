@@ -228,15 +228,16 @@ export default {
       // Yupoo numeric album links are served in both /{id} and /albums/{id} forms;
       // some albums require the uid query parameter to resolve correctly.
       const pageUrls=[`https://koreafactory.x.yupoo.com/${albumId}?uid=1`,`https://koreafactory.x.yupoo.com/${albumId}`,`https://koreafactory.x.yupoo.com/albums/${albumId}?uid=1`,`https://koreafactory.x.yupoo.com/albums/${albumId}`];
-      let html="",lastStatus=0,finalUrl="";
+      let html="",lastStatus=0,finalUrl="",lastFetchError="",attempts=[];
       for(const pageUrl of pageUrls){
         try{
           const attempt=await fetch(pageUrl,{headers:{"user-agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36","accept":"text/html,application/xhtml+xml","referer":"https://koreafactory.x.yupoo.com/"}});
           lastStatus=attempt.status;
+          attempts.push({url:pageUrl,status:attempt.status,ok:attempt.ok,content_type:attempt.headers.get("content-type")||""});
           if(attempt.ok){html=await attempt.text();finalUrl=attempt.url||pageUrl;break;}
-        }catch{}
+        }catch(error){lastFetchError=String(error?.message||error);attempts.push({url:pageUrl,error:lastFetchError});}
       }
-      if(!html)return json({error:"yupoo_unavailable",upstream_status:lastStatus,message:`Yupoo 앨범 페이지에 접속하지 못했습니다. (HTTP ${lastStatus})`},502);
+      if(!html)return json({error:"yupoo_unavailable",message:`Yupoo 앨범 페이지에 접속하지 못했습니다. 마지막 HTTP 상태: ${lastStatus||"응답 없음"}`,diagnostics:{stage:"album_fetch",album_id:albumId,attempts,last_error:lastFetchError}},502);
       const normalized=html.replaceAll("\\\\/","/").replaceAll("&amp;","&").replaceAll("\\u002F","/").replaceAll("\\u003A",":");
       const candidates=[];
       const imagePattern=/(?:https?:)?\\?\/\\?\/photo\\.yupoo\\.com\\?\/koreafactory\\?\/[A-Za-z0-9_-]+\\?\/[A-Za-z0-9_.-]+\\.(?:jpg|jpeg|png|webp)(?:\\?[^"'<>\\s]*)?/gi;
@@ -248,7 +249,11 @@ export default {
       // Prefer original hash-named files over Yupoo's small preview derivatives.
       const originals=unique.filter(value=>!/\/(?:medium|square|small|thumb|thumbnail)\.(?:jpg|jpeg|png|webp)(?:[?#].*)?$/i.test(value));
       const albumImages=(originals.length?originals:unique).slice(0,40);
-      if(!albumImages.length)return json({error:"yupoo_images_not_found",message:"앨범 페이지는 열렸지만 원본 이미지 주소를 찾지 못했습니다. Yupoo가 페이지 내용을 제한했을 수 있습니다.",page:finalUrl},404);
+      if(!albumImages.length){
+        const lower=normalized.toLowerCase();
+        const signals={html_length:html.length,photo_domain_present:lower.includes("photo.yupoo.com"),image_extension_present:/\\.(?:jpg|jpeg|png|webp)/i.test(normalized),lazyload_marker_present:/data-src|data-original|imageurl|image_url|album.?photos/i.test(normalized),captcha_or_block_marker:/captcha|verify you are human|access denied|cloudflare/i.test(normalized),page_title:(html.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i)?.[1]||"").replace(/<[^>]*>/g," ").trim().slice(0,180)};
+        return json({error:"yupoo_images_not_found",message:"앨범 페이지는 열렸지만 인식 가능한 이미지 주소를 찾지 못했습니다.",diagnostics:{stage:"image_extract",album_id:albumId,final_url:finalUrl,http_status:lastStatus,attempts,html_length:html.length,signals,matched_image_urls:unique.length,matched_preview_urls:unique.slice(0,5)}},404);
+      }
       const current=await env.DB.prepare("SELECT image_url FROM product_images WHERE product_id=? ORDER BY sort_order").bind(id).all();
       const existing=new Set((current.results||[]).map(row=>String(row.image_url||"").replace(/[?#].*$/,"")));
       const additions=albumImages.filter(image=>!existing.has(image.replace(/[?#].*$/,""))).slice(0,Math.max(0,40-existing.size));
