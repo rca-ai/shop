@@ -251,7 +251,7 @@ export default {
       const albumImages=(originals.length?originals:unique).slice(0,40);
       if(!albumImages.length){
         const lower=normalized.toLowerCase();
-        const signals={html_length:html.length,photo_domain_present:lower.includes("photo.yupoo.com"),image_extension_present:/\\.(?:jpg|jpeg|png|webp)/i.test(normalized),lazyload_marker_present:/data-src|data-original|imageurl|image_url|album.?photos/i.test(normalized),captcha_or_block_marker:/captcha|verify you are human|access denied|cloudflare/i.test(normalized),page_title:(html.match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i)?.[1]||"").replace(/<[^>]*>/g," ").trim().slice(0,180)};
+        const signals={html_length:html.length,photo_domain_present:lower.includes("photo.yupoo.com"),image_extension_present:/\.(?:jpg|jpeg|png|webp)/i.test(normalized),lazyload_marker_present:/data-src|data-original|imageurl|image_url|album.?photos/i.test(normalized),captcha_or_block_marker:/captcha|verify you are human|access denied|cloudflare/i.test(normalized),page_title:(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]||"").replace(/<[^>]*>/g," ").trim().slice(0,180)};
         return json({error:"yupoo_images_not_found",message:"앨범 페이지는 열렸지만 인식 가능한 이미지 주소를 찾지 못했습니다.",diagnostics:{stage:"image_extract",album_id:albumId,final_url:finalUrl,http_status:lastStatus,attempts,html_length:html.length,signals,matched_image_urls:unique.length,matched_preview_urls:unique.slice(0,5)}},404);
       }
       const current=await env.DB.prepare("SELECT image_url FROM product_images WHERE product_id=? ORDER BY sort_order").bind(id).all();
