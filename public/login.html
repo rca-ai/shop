@@ -15,33 +15,78 @@ a{color:#345447}#notice{min-height:22px;color:#9a4942;line-height:1.5;font-size:
 </head>
 <body>
 <main class="box">
-<h1>SHOP</h1><h2>로그인 / Sign in</h2>
-<p class="muted">일반 회원과 관리자 모두 이 화면에서 로그인합니다.</p>
+<div style="display:flex;justify-content:space-between;align-items:center;gap:12px"><h1>SHOP</h1><select id="loginLocale" aria-label="Language" style="padding:8px 10px;border:1px solid #dfe4de;border-radius:20px;background:#fff"><option value="ko">한국어</option><option value="en">English</option><option value="th">ไทย</option><option value="vi">Tiếng Việt</option><option value="zh">中文</option></select></div><h2 id="loginTitle">로그인 / Sign in</h2>
+<p class="muted" id="loginIntro">일반 회원과 관리자 모두 이 화면에서 로그인합니다.</p>
 <form id="login">
-<label for="email">이메일</label><input id="email" type="email" autocomplete="username" required>
-<label for="password">비밀번호</label><input id="password" type="password" autocomplete="current-password" required>
+<label for="email" id="emailLabel">이메일</label><input id="email" type="email" autocomplete="username" required>
+<label for="password" id="passwordLabel">비밀번호</label><input id="password" type="password" autocomplete="current-password" required>
 <button id="submit" type="submit">로그인</button>
 </form>
 <p id="notice" role="status" aria-live="polite"></p>
-<div class="links"><a href="/register.html">회원가입</a><a href="/tracking.html">비회원 주문조회</a><a href="/">쇼핑몰로 돌아가기</a></div>
+<div class="links"><a id="registerLink" href="/register.html">회원가입</a><a id="trackingLink" href="/tracking.html">비회원 주문조회</a><a id="homeLink" href="/">쇼핑몰로 돌아가기</a></div>
 </main>
 <script>
 const $=id=>document.getElementById(id);
+const LOGIN_TEXT={
+ ko:{title:"로그인",intro:"일반 회원과 관리자 모두 이 화면에서 로그인합니다.",email:"이메일",password:"비밀번호",submit:"로그인",checking:"확인 중...",register:"회원가입",tracking:"비회원 주문조회",home:"쇼핑몰로 돌아가기",unavailable:"인증 서버에 일시적으로 접근할 수 없습니다. 잠시 후 다시 시도해 주세요.",network:"서버에 연결할 수 없습니다. 네트워크와 배포 상태를 확인해 주세요.",invalid:"이메일 또는 비밀번호가 올바르지 않습니다.",adminFail:"관리자 인증에 실패했습니다. 관리자 계정 설정을 확인해 주세요.",hash:"관리자 비밀번호 검증에 실패했습니다. 운영 서버의 관리자 비밀번호 설정을 확인해 주세요.",secret:"관리자 인증 설정이 누락되었습니다. Cloudflare Secret 설정을 확인해 주세요.",response:"서버 응답을 확인할 수 없습니다. 잠시 후 다시 시도해 주세요."},
+ en:{title:"Sign in",intro:"Sign in here as a customer or administrator.",email:"Email",password:"Password",submit:"Sign in",checking:"Checking...",register:"Create account",tracking:"Guest order lookup",home:"Back to shop",unavailable:"The authentication service is temporarily unavailable. Please try again later.",network:"Cannot connect to the server. Check the network and deployment status.",invalid:"The email or password is incorrect.",adminFail:"Administrator authentication failed. Check the administrator account settings.",hash:"Administrator password verification failed. Check the production password configuration.",secret:"Administrator authentication settings are missing. Check the Cloudflare Secrets.",response:"The server response could not be read. Please try again."},
+ th:{title:"เข้าสู่ระบบ",intro:"เข้าสู่ระบบได้ทั้งในฐานะลูกค้าหรือผู้ดูแลระบบ",email:"อีเมล",password:"รหัสผ่าน",submit:"เข้าสู่ระบบ",checking:"กำลังตรวจสอบ...",register:"สมัครสมาชิก",tracking:"ตรวจสอบคำสั่งซื้อ",home:"กลับไปที่ร้านค้า",unavailable:"ระบบยืนยันตัวตนไม่พร้อมใช้งานชั่วคราว โปรดลองอีกครั้งภายหลัง",network:"เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ โปรดตรวจสอบเครือข่ายและสถานะการเผยแพร่",invalid:"อีเมลหรือรหัสผ่านไม่ถูกต้อง",adminFail:"การยืนยันผู้ดูแลระบบไม่สำเร็จ โปรดตรวจสอบการตั้งค่าบัญชี",hash:"ตรวจสอบรหัสผ่านผู้ดูแลระบบไม่สำเร็จ โปรดตรวจสอบการตั้งค่ารหัสผ่าน",secret:"ไม่มีการตั้งค่าการยืนยันผู้ดูแลระบบ โปรดตรวจสอบ Cloudflare Secrets",response:"ไม่สามารถอ่านการตอบกลับจากเซิร์ฟเวอร์ได้ โปรดลองอีกครั้ง"},
+ vi:{title:"Đăng nhập",intro:"Đăng nhập tại đây với tư cách khách hàng hoặc quản trị viên.",email:"Email",password:"Mật khẩu",submit:"Đăng nhập",checking:"Đang kiểm tra...",register:"Tạo tài khoản",tracking:"Tra cứu đơn khách",home:"Quay lại cửa hàng",unavailable:"Dịch vụ xác thực tạm thời không khả dụng. Vui lòng thử lại sau.",network:"Không thể kết nối máy chủ. Kiểm tra mạng và trạng thái triển khai.",invalid:"Email hoặc mật khẩu không chính xác.",adminFail:"Xác thực quản trị viên thất bại. Kiểm tra cài đặt tài khoản quản trị.",hash:"Xác minh mật khẩu quản trị viên thất bại. Kiểm tra cấu hình mật khẩu.",secret:"Thiếu cài đặt xác thực quản trị viên. Kiểm tra Cloudflare Secrets.",response:"Không thể đọc phản hồi máy chủ. Vui lòng thử lại."},
+ zh:{title:"登录",intro:"客户和管理员均可在此登录。",email:"电子邮箱",password:"密码",submit:"登录",checking:"正在验证...",register:"注册",tracking:"游客订单查询",home:"返回商店",unavailable:"身份验证服务暂时不可用，请稍后重试。",network:"无法连接服务器。请检查网络和部署状态。",invalid:"邮箱或密码不正确。",adminFail:"管理员验证失败，请检查管理员账户设置。",hash:"管理员密码验证失败，请检查生产环境密码配置。",secret:"缺少管理员验证设置，请检查 Cloudflare Secrets。",response:"无法读取服务器响应，请稍后重试。"}
+};
+const validLocales=["ko","en","th","vi","zh"];
+const stored=localStorage.getItem("shopLocale");
+const query=new URLSearchParams(location.search).get("locale");
+let locale=validLocales.includes(stored)?stored:(validLocales.includes(query)?query:"ko");
+function applyLoginLocale(){
+ const t=LOGIN_TEXT[locale]||LOGIN_TEXT.ko;
+ document.documentElement.lang=locale;
+ $("loginLocale").value=locale;
+ $("loginTitle").textContent=t.title;
+ $("loginIntro").textContent=t.intro;
+ $("emailLabel").textContent=t.email;
+ $("passwordLabel").textContent=t.password;
+ $("submit").textContent=t.submit;
+ $("registerLink").textContent=t.register;
+ $("trackingLink").textContent=t.tracking;
+ $("homeLink").textContent=t.home;
+ document.title="SHOP "+t.title;
+}
+$("loginLocale").addEventListener("change",e=>{
+ locale=validLocales.includes(e.target.value)?e.target.value:"ko";
+ localStorage.setItem("shopLocale",locale);
+ localStorage.setItem("shop_admin_locale",locale);
+ applyLoginLocale();
+});
+applyLoginLocale();
 async function readJson(response){
  const raw=await response.text();
- try{return JSON.parse(raw);}catch{return {error:"invalid_server_response",message:"서버 응답을 확인할 수 없습니다. 잠시 후 다시 시도해 주세요."};}
+ try{return JSON.parse(raw);}catch{return {error:"invalid_server_response",message:(LOGIN_TEXT[locale]||LOGIN_TEXT.ko).response};}
 }
 $("login").addEventListener("submit",async event=>{
  event.preventDefault();
  const email=$("email").value.trim().toLowerCase(),password=$("password").value;
- const button=$("submit"),notice=$("notice");
- button.disabled=true;button.textContent="확인 중...";notice.textContent="";
+ const button=$("submit"),notice=$("notice"),t=LOGIN_TEXT[locale]||LOGIN_TEXT.ko;
+ button.disabled=true;button.textContent=t.checking;notice.textContent="";
  try{
-   // 관리자 API를 먼저 확인하고, 관리자 계정이 아니면 일반 회원 API로 인증합니다.
    const adminResponse=await fetch("/api/admin/login",{method:"POST",headers:{"content-type":"application/json","accept":"application/json"},credentials:"include",cache:"no-store",body:JSON.stringify({email,password})});
    const adminData=await readJson(adminResponse);
    if(adminResponse.ok){
      location.replace(adminData.must_change_password?"/admin/change-password.html":"/admin/");
+     return;
+   }
+   // A server/limit failure is not an invalid password. Do not send a second
+   // authentication request to the same potentially unavailable D1 database.
+   if(adminResponse.status===429||adminResponse.status>=500){
+     notice.textContent=t.unavailable;
+     return;
+   }
+   if(adminData.detail==="admin_password_hash_mismatch"||adminData.detail==="admin_password_verification_failed"){
+     notice.textContent=t.hash;
+     return;
+   }
+   if(adminData.detail==="admin_password_hash_missing"||adminData.detail==="admin_bootstrap_password_missing"||adminData.detail==="admin_email_not_configured"||adminData.detail==="admin_email_secret_mismatch"){
+     notice.textContent=t.secret;
      return;
    }
    const memberResponse=await fetch("/api/auth/login",{method:"POST",headers:{"content-type":"application/json","accept":"application/json"},credentials:"include",cache:"no-store",body:JSON.stringify({email,password})});
@@ -51,21 +96,14 @@ $("login").addEventListener("submit",async event=>{
      location.replace(next==="checkout"?"/checkout.html":"/");
      return;
    }
-   if(email==="guidrthai@gmail.com" && adminData.detail){
-     const hints={
-       admin_email_not_configured:"Cloudflare의 ADMIN_EMAIL 설정을 확인해 주세요.",
-       admin_email_secret_mismatch:"Cloudflare ADMIN_EMAIL과 입력한 이메일이 일치하지 않습니다.",
-       admin_password_hash_missing:"관리자 계정이 아직 생성되지 않았습니다. Cloudflare에 ADMIN_BOOTSTRAP_PASSWORD Secret을 설정한 뒤 다시 로그인해 주세요.",
-       admin_bootstrap_password_missing:"관리자 최초 등록용 ADMIN_BOOTSTRAP_PASSWORD Secret이 없습니다. Cloudflare 설정에서 등록해 주세요.",
-       admin_password_hash_mismatch:"관리자 비밀번호 검증에 실패했습니다. 입력한 비밀번호와 운영 서버의 관리자 계정 설정을 확인해 주세요.",
-       admin_password_verification_failed:"입력한 비밀번호가 운영 서버의 관리자 계정에 저장된 비밀번호와 일치하지 않습니다. Cloudflare Secret 또는 DB 연결 상태도 확인해야 합니다.",
-       admin_bootstrap_password_invalid:"관리자 계정이 아직 생성되지 않았거나 최초 등록용 비밀번호가 일치하지 않습니다. Cloudflare의 관리자 Secret 설정을 확인해 주세요."
-     };
-     throw new Error(hints[adminData.detail]||"관리자 인증에 실패했습니다.");
-   }
-   throw new Error(memberData.message||"이메일 또는 비밀번호가 올바르지 않습니다.");
- }catch(error){notice.textContent=error.message||"로그인에 실패했습니다.";}
- finally{button.disabled=false;button.textContent="로그인";}
+   if(memberResponse.status===429||memberResponse.status>=500){notice.textContent=t.unavailable;return;}
+   notice.textContent=memberData.message||t.invalid;
+ }catch(error){
+   notice.textContent=(error instanceof TypeError)?t.network:(error.message||t.invalid);
+ }finally{
+   button.disabled=false;
+   button.textContent=(LOGIN_TEXT[locale]||LOGIN_TEXT.ko).submit;
+ }
 });
 </script>
 </body></html>
