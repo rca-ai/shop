@@ -35,8 +35,13 @@ const demoProducts=[
 ];
 const rates={CNY:1,KRW:200,USD:.14,THB:5, VND:3600};
 const symbols={CNY:'¥',KRW:'₩',USD:'$',THB:'฿',VND:'₫'};
-let locale=(new URLSearchParams(location.search).get('locale')||localStorage.getItem('shopLocale')||'ko'),currency='KRW',activeCat='All',cart=[],selected=null;
-if(!['ko','en','th','vi','zh'].includes(locale))locale='ko';
+const supportedLocales=['ko','en','th','vi','zh'];
+const savedLocale=localStorage.getItem('shopLocale');
+const requestedLocale=new URLSearchParams(location.search).get('locale');
+let locale=(supportedLocales.includes(savedLocale)?savedLocale:(supportedLocales.includes(requestedLocale)?requestedLocale:'ko')),currency='KRW',activeCat='All',cart=[],selected=null;
+// Keep the selected language shared with the admin area and login pages.
+localStorage.setItem('shopLocale',locale);
+localStorage.setItem('shop_admin_locale',locale);
 currency={ko:'KRW',en:'USD',th:'THB',vi:'VND',zh:'CNY'}[locale];
 const ui={ko:{all:'전체',products:'개 상품',special:'특가',qty:'수량',details:'상품 상세정보',collection:'SHOP 컬렉션',pendingHint:'가격 확인 후 구매할 수 있습니다.',buy:'구매하기',subtotal:'합계',estimated:'예상 결제액',choose:'주문 방식 선택',chooseHint:'주문 방법을 선택하세요.',close:'닫기',signIn:'로그인',register:'회원가입',lookup:'비회원 주문조회',checkout:'결제 정보 입력',imageError:'이미지를 불러올 수 없습니다.'},en:{all:'All',products:'products',special:'SPECIAL PRICE',qty:'Quantity',details:'Product details',collection:'SHOP COLLECTION',pendingHint:'Price will be available once confirmed.',buy:'Buy now',subtotal:'Subtotal',estimated:'Estimated total',choose:'Choose checkout',chooseHint:'Select how you would like to place your order.',close:'Close',signIn:'Sign in',register:'Create account',lookup:'Guest order lookup',checkout:'Enter checkout details',imageError:'Image temporarily unavailable.'},th:{all:'ทั้งหมด',products:'สินค้า',special:'ราคาพิเศษ',qty:'จำนวน',details:'รายละเอียดสินค้า',collection:'คอลเลกชัน SHOP',pendingHint:'ยืนยันราคาเพื่อสั่งซื้อ',buy:'ซื้อเลย',subtotal:'ยอดรวม',estimated:'ยอดชำระโดยประมาณ',choose:'เลือกวิธีสั่งซื้อ',chooseHint:'เลือกวิธีการสั่งซื้อ',close:'ปิด',signIn:'เข้าสู่ระบบ',register:'สมัครสมาชิก',lookup:'ตรวจสอบคำสั่งซื้อ',checkout:'กรอกข้อมูลการสั่งซื้อ',imageError:'ไม่สามารถโหลดรูปภาพได้'},vi:{all:'Tất cả',products:'sản phẩm',special:'ƯU ĐÃI',qty:'Số lượng',details:'Chi tiết sản phẩm',collection:'BỘ SƯU TẬP SHOP',pendingHint:'Giá sẽ có sau khi được xác nhận.',buy:'Mua ngay',subtotal:'Tạm tính',estimated:'Tổng dự kiến',choose:'Chọn cách đặt hàng',chooseHint:'Chọn cách bạn muốn đặt hàng.',close:'Đóng',signIn:'Đăng nhập',register:'Đăng ký',lookup:'Tra cứu đơn khách',checkout:'Nhập thông tin thanh toán',imageError:'Không thể tải hình ảnh.'},zh:{all:'全部',products:'件商品',special:'特价',qty:'数量',details:'商品详情',collection:'SHOP 精选',pendingHint:'确认价格后即可购买。',buy:'立即购买',subtotal:'小计',estimated:'预计付款',choose:'选择下单方式',chooseHint:'请选择下单方式。',close:'关闭',signIn:'登录',register:'注册',lookup:'游客订单查询',checkout:'填写订单信息',imageError:'图片无法加载。'}};
 const u=()=>ui[locale]||ui.ko;
@@ -74,7 +79,7 @@ function openCart(){const t=words[locale];const total=cart.reduce((a,x)=>a+x.pro
 function checkout(){if(!cart.length&&selected)cart=[{product:selected,qty:1,color:'Default',size:'One size',options:[]}];if(!cart.length){openCart();return}localStorage.setItem('shopCart',JSON.stringify(cart.map(x=>({product_id:x.product.id,quantity:x.qty,options:x.options||[]}))));location.href='/checkout.html?mode=guest&locale='+encodeURIComponent(locale)}
 function openAccount(){openDrawer(words[locale].account,'<button class="primary" style="width:100%;margin:8px 0" onclick="location.href=\'/login.html?locale='+locale+'\'">'+u().signIn+'</button><button class="chip" style="width:100%" onclick="location.href=\'/register.html?locale='+locale+'\'">'+u().register+'</button><button class="chip" style="width:100%;margin-top:8px" onclick="location.href=\'/tracking.html?locale='+locale+'\'">'+u().lookup+'</button>')}
 function likeProduct(id){const p=demoProducts.find(x=>x.id===id);p.likes++;event.currentTarget.textContent='♥'}
-document.getElementById('locale').value=locale;document.getElementById('locale').addEventListener('change',e=>{locale=e.target.value;localStorage.setItem('shopLocale',locale);currency={ko:'KRW',en:'USD',th:'THB',vi:'VND',zh:'CNY'}[locale];render();loadHomepageLayout()});
+document.getElementById('locale').value=locale;document.getElementById('locale').addEventListener('change',e=>{const next=e.target.value;locale=supportedLocales.includes(next)?next:'ko';localStorage.setItem('shopLocale',locale);localStorage.setItem('shop_admin_locale',locale);currency={ko:'KRW',en:'USD',th:'THB',vi:'VND',zh:'CNY'}[locale];render();loadHomepageLayout()});
 async function resolveProductImage(source){
   if(!source) return 'https://images.unsplash.com/photo-1490481651871-ab68de25d43d?w=900';
   try{
