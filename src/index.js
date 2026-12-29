@@ -622,7 +622,7 @@ export default {
       const tokenHash = await sha256(token);
       const expires = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString();
       await env.DB.prepare("INSERT INTO sessions (id,user_id,token_hash,expires_at) VALUES (?,?,?,?)").bind(crypto.randomUUID(),admin.id,tokenHash,expires).run();
-      return new Response(JSON.stringify({ ok:true, must_change_password:!!admin.must_change_password }), {status:200,headers:{...JSON_HEADERS,"set-cookie":"shop_admin="+token+"; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=28800"}});
+      return new Response(JSON.stringify({ ok:true, must_change_password:!!admin.must_change_password }), {status:200,headers:{...JSON_HEADERS,"set-cookie":"shop_admin="+token+"; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=28800"}});
     }
     if (path === "/api/admin/me" && request.method === "GET") {
       const admin = await getAdmin(request,env);
@@ -643,7 +643,7 @@ export default {
     if (path === "/api/admin/logout" && request.method === "POST") {
       const token=cookieValue(request.headers.get("Cookie")||"","shop_admin");
       if(token) await env.DB.prepare("DELETE FROM sessions WHERE token_hash=?").bind(await sha256(token)).run();
-      return new Response(JSON.stringify({ok:true}),{status:200,headers:{...JSON_HEADERS,"set-cookie":"shop_admin=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0"}});
+      return new Response(JSON.stringify({ok:true}),{status:200,headers:{...JSON_HEADERS,"set-cookie":"shop_admin=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0"}});
     }
     if (path.startsWith("/api/admin")) return json({error:"not_found"},404);
     if(path==="/api/orders"&&request.method==="POST"){
