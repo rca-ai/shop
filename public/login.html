@@ -38,13 +38,13 @@ $("login").addEventListener("submit",async event=>{
  button.disabled=true;button.textContent="확인 중...";notice.textContent="";
  try{
    // 관리자 API를 먼저 확인하고, 관리자 계정이 아니면 일반 회원 API로 인증합니다.
-   const adminResponse=await fetch("/api/admin/login",{method:"POST",headers:{"content-type":"application/json","accept":"application/json"},credentials:"same-origin",body:JSON.stringify({email,password})});
+   const adminResponse=await fetch("/api/admin/login",{method:"POST",headers:{"content-type":"application/json","accept":"application/json"},credentials:"include",cache:"no-store",body:JSON.stringify({email,password})});
    const adminData=await readJson(adminResponse);
    if(adminResponse.ok){
      location.replace(adminData.must_change_password?"/admin/change-password.html":"/admin/");
      return;
    }
-   const memberResponse=await fetch("/api/auth/login",{method:"POST",headers:{"content-type":"application/json","accept":"application/json"},credentials:"same-origin",body:JSON.stringify({email,password})});
+   const memberResponse=await fetch("/api/auth/login",{method:"POST",headers:{"content-type":"application/json","accept":"application/json"},credentials:"include",cache:"no-store",body:JSON.stringify({email,password})});
    const memberData=await readJson(memberResponse);
    if(memberResponse.ok){
      const next=new URLSearchParams(location.search).get("next");
