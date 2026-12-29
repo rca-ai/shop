@@ -741,19 +741,19 @@ export default {
 };
 
 function extractHtmlTitle(html){
-  const match=String(html||"").match(/<title[^>]*>([\\s\\S]*?)<\\/title>/i);
-  return String(match?.[1]||"").replace(/<[^>]*>/g," ").replace(/\\s+/g," ").trim().slice(0,180);
+  const match=String(html||"").match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  return String(match?.[1]||"").replace(/<[^>]*>/g," ").replace(/\s+/g," ").trim().slice(0,180);
 }
 
 function extractYupooImageUrls(html){
-  const normalized=String(html||"").replace(/\\\\\\//g,"/").replaceAll("\\u002F","/").replaceAll("\\u003A",":").replaceAll("&amp;","&");
-  const pattern=/(?:https?:)?\\/\\/photo\\.yupoo\\.com\\/koreafactory\\/[A-Za-z0-9_-]+\\/[A-Za-z0-9_.-]+\\.(?:jpg|jpeg|png|webp)(?:\\?[^"'<>\\s]*)?/gi;
+  const normalized=String(html||"").replaceAll("\\/","/").replaceAll("\\u002F","/").replaceAll("\\u003A",":").replaceAll("&amp;","&");
+  const pattern=/(?:https?:)?\/\/photo\.yupoo\.com\/koreafactory\/[A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+\.(?:jpg|jpeg|png|webp)(?:\?[^"'<>\\s]*)?/gi;
   const candidates=[...normalized.matchAll(pattern)].map(match=>{
     const value=match[0].replace(/[),;]+$/,"");
     return value.startsWith("//")?"https:"+value:value;
   });
   const unique=[...new Set(candidates)];
-  const originals=unique.filter(value=>!/(?:^|\\/)(?:medium|square|small|thumb|thumbnail)\\.(?:jpg|jpeg|png|webp)(?:[?#].*)?$/i.test(value));
+  const originals=unique.filter(value=>!/(?:^|\/)(?:medium|square|small|thumb|thumbnail)\.(?:jpg|jpeg|png|webp)(?:[?#].*)?$/i.test(value));
   return originals.length?originals:unique;
 }
 
