@@ -85,6 +85,18 @@ export default {
       catch(error){if(!String(error?.message||error).includes("homepage_section_settings"))throw error;const result=await env.DB.prepare("SELECT section_key,title_i18n_json,sort_order FROM homepage_sections WHERE is_active=1 ORDER BY sort_order,section_key").all();return json({items:(result.results||[]).map(row=>({key:row.section_key,title:parseI18n(row.title_i18n_json,locale),sort_order:row.sort_order}))});}
     }
 
+    if (path === "/api/diagnostics/catalog" && request.method === "GET") {
+      try {
+        const counts=await env.DB.prepare("SELECT COUNT(*) AS total,COALESCE(SUM(CASE WHEN is_active=1 THEN 1 ELSE 0 END),0) AS active FROM products").first();
+        const sample=await env.DB.prepare("SELECT id,is_active FROM products WHERE id=? LIMIT 1").bind("yf-267914888").first();
+        return json({ok:true,database:"readable",total_products:Number(counts?.total||0),active_products:Number(counts?.active||0),sample_product_found:!!sample,sample_product_active:sample?!!sample.is_active:null});
+      } catch(error) {
+        const message=String(error?.message||error).toLowerCase();
+        const code=message.includes("limit")||message.includes("exceed")?"d1_limit":message.includes("no such table")||message.includes("no such column")?"schema_mismatch":"d1_read_failed";
+        console.error("Catalog diagnostics failed",error);
+        return json({ok:false,database:"unavailable",code},503);
+      }
+    }
     if (path === "/api/products" && request.method === "GET") {
       const locale = SUPPORTED_LOCALES.includes(url.searchParams.get("locale")) ? url.searchParams.get("locale") : "ko";
       const productId = url.searchParams.get("id");
