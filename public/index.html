@@ -131,7 +131,7 @@ async function loadHomepageLayout(){
     const hero=homepageSections.find(section=>section.key==='hero');if(hero?.image_url&&/^https:\/\//i.test(hero.image_url)){const image=document.querySelector('.heroArt img');if(image){const resolved=await resolveProductImage(hero.image_url);image.onerror=()=>{image.onerror=null;image.closest('.heroArt')?.classList.add('imageUnavailable');};image.onload=()=>image.closest('.heroArt')?.classList.remove('imageUnavailable');image.src=resolved;}}
     for(const node of Object.values(nodes))if(node)node.hidden=true;
     const main=document.querySelector('main.shell'),footer=document.querySelector('.footer');
-    for(const section of data.items){const node=nodes[section.key];if(!node)continue;node.hidden=false;if(headings[section.key]&&section.title)headings[section.key].textContent=section.title;if(main&&footer)main.insertBefore(node,footer);}applyHomepageCuration();
+    for(const section of data.items){const node=nodes[section.key];if(!node)continue;node.hidden=false;if(headings[section.key]&&section.title)headings[section.key].textContent=section.title;if(main&&footer)main.insertBefore(node,footer);}const footerSection=data.items.find(section=>section.key==='catalog');const footerLocale=footerSection?.footer?.[locale];if(footerLocale){if(footerLocale.copy!==undefined)document.getElementById('footerCopy').textContent=footerLocale.copy;if(footerLocale.links!==undefined)document.getElementById('footerLinks').textContent=footerLocale.links;}applyHomepageCuration();
   }catch(error){console.warn('Homepage layout unavailable; using default sections.',error);}
 }
 render();
