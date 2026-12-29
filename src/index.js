@@ -747,7 +747,7 @@ function extractHtmlTitle(html){
 
 function extractYupooImageUrls(html){
   const normalized=String(html||"").replaceAll("\\/","/").replaceAll("\\u002F","/").replaceAll("\\u003A",":").replaceAll("&amp;","&");
-  const pattern=/(?:https?:)?\/\/photo\.yupoo\.com\/koreafactory\/[A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+\.(?:jpg|jpeg|png|webp)(?:\?[^"'<>\\s]*)?/gi;
+  const pattern=/(?:https?:)?\/\/photo\.yupoo\.com\/koreafactory\/[A-Za-z0-9_-]+\/[A-Za-z0-9_.-]+\.(?:jpg|jpeg|png|webp)(?:\?[^"'<> \s]*)?/gi;
   const candidates=[...normalized.matchAll(pattern)].map(match=>{
     const value=match[0].replace(/[),;]+$/,"");
     return value.startsWith("//")?"https:"+value:value;
