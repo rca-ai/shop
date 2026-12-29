@@ -86,27 +86,41 @@ export default {
     }
 
     if (path === "/api/products" && request.method === "GET") {
-      const locale = ["ko","en","th","vi","zh"].includes(url.searchParams.get("locale")) ? url.searchParams.get("locale") : "ko";
+      const locale = SUPPORTED_LOCALES.includes(url.searchParams.get("locale")) ? url.searchParams.get("locale") : "ko";
       const productId = url.searchParams.get("id");
-      const limit = productId ? 1 : Math.min(100, Math.max(1, Number(url.searchParams.get("limit")) || 24));
-      const offset = Math.max(0, Number(url.searchParams.get("offset")) || 0);
       const category = url.searchParams.get("category");
-      const detailFields = productId ? ", (SELECT json_group_array(image_url) FROM (SELECT image_url FROM product_images i WHERE i.product_id=p.id ORDER BY i.is_primary DESC,i.sort_order)) AS images_json, (SELECT json_group_array(json_object('name_i18n_json',o.name_i18n_json,'required',o.required,'values',(SELECT json_group_array(json_object('value_i18n_json',v.value_i18n_json,'price_delta_cny',v.price_delta_cny)) FROM option_values v WHERE v.option_id=o.id ORDER BY v.sort_order))) FROM product_options o WHERE o.product_id=p.id) AS options_json" : "";
-      let query = `SELECT p.id,p.slug,p.name_i18n_json,p.summary_i18n_json,p.description_html,p.description_i18n_json,p.supplier_price_cny,p.sale_price_cny,p.discount_price_cny,p.show_sale_price,p.show_discount_price,p.sales_count,p.likes_count,c.slug AS category_slug,c.name_i18n_json AS category_name_i18n_json,(SELECT image_url FROM product_images i WHERE i.product_id=p.id ORDER BY i.is_primary DESC,i.sort_order LIMIT 1) AS image_url${detailFields} FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.is_active=1`;
-      const binds = [];
-      if (productId) { query += " AND p.id=?"; binds.push(productId); }
-      if (category) { query += " AND p.category_id=?"; binds.push(category); }
-      const sort=url.searchParams.get("sort")==="likes"?"p.likes_count DESC,p.created_at DESC":"p.is_featured DESC,p.sales_count DESC,p.created_at DESC";
-      query += " ORDER BY "+sort+" LIMIT ? OFFSET ?";
-      binds.push(limit, offset);
-      const result = await env.DB.prepare(query).bind(...binds).all();
-      return json({ items: (result.results || []).map(row => {
+      const baseSelect = "SELECT p.id,p.slug,p.name_i18n_json,p.summary_i18n_json,p.description_html,p.description_i18n_json,p.supplier_price_cny,p.sale_price_cny,p.discount_price_cny,p.show_sale_price,p.show_discount_price,p.sales_count,p.likes_count,c.slug AS category_slug,c.name_i18n_json AS category_name_i18n_json FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.is_active=1";
+      const mapProduct = (row, images=[], options=[]) => {
         const koreanSummary=parseI18n(row.summary_i18n_json,"ko");
         const derivedSupplierPrice=extractKoreanShippingPrice(koreanSummary);
         const effectiveSalePrice=row.sale_price_cny??(derivedSupplierPrice===null?null:derivedSupplierPrice*2);
         const effectivePrice=row.show_discount_price&&row.discount_price_cny!==null?row.discount_price_cny:(row.show_sale_price?effectiveSalePrice:null);
-        return {...row,supplier_price_cny:row.supplier_price_cny??derivedSupplierPrice,sale_price_cny:effectiveSalePrice,price_cny:effectivePrice,name:parseI18n(row.name_i18n_json,locale),summary:parseI18n(row.summary_i18n_json,locale),description_html:parseI18n(row.description_i18n_json,locale)||row.description_html||"",category_name:parseI18n(row.category_name_i18n_json,locale),images:productId?safeJsonArray(row.images_json):(row.image_url?[row.image_url]:[]),options:productId?safeJsonArray(row.options_json).map(option=>({name:parseI18n(option.name_i18n_json,locale),required:!!option.required,values:(option.values||[]).map(value=>({value:parseI18n(value.value_i18n_json,locale),price_delta_cny:Number(value.price_delta_cny||0)}))})):[]};
-      }) });
+        return {...row,supplier_price_cny:row.supplier_price_cny??derivedSupplierPrice,sale_price_cny:effectiveSalePrice,price_cny:effectivePrice,name:parseI18n(row.name_i18n_json,locale),summary:parseI18n(row.summary_i18n_json,locale),description_html:parseI18n(row.description_i18n_json,locale)||row.description_html||"",category_name:parseI18n(row.category_name_i18n_json,locale),image_url:images[0]||null,images,options};
+      };
+      if (productId) {
+        const row=await env.DB.prepare(baseSelect+" AND p.id=? LIMIT 1").bind(productId).first();
+        if(!row)return json({items:[]});
+        const [imageRows,optionRows]=await Promise.all([
+          env.DB.prepare("SELECT image_url FROM product_images WHERE product_id=? ORDER BY is_primary DESC,sort_order ASC").bind(productId).all(),
+          env.DB.prepare("SELECT o.id,o.name_i18n_json,o.required,v.value_i18n_json,v.price_delta_cny FROM product_options o LEFT JOIN option_values v ON v.option_id=o.id WHERE o.product_id=? ORDER BY o.sort_order,v.sort_order").bind(productId).all()
+        ]);
+        const grouped=new Map();
+        for(const option of optionRows.results||[]){
+          if(!grouped.has(option.id))grouped.set(option.id,{name:parseI18n(option.name_i18n_json,locale),required:!!option.required,values:[]});
+          if(option.value_i18n_json!==null)grouped.get(option.id).values.push({value:parseI18n(option.value_i18n_json,locale),price_delta_cny:Number(option.price_delta_cny||0)});
+        }
+        const images=(imageRows.results||[]).map(item=>item.image_url).filter(Boolean);
+        return json({items:[mapProduct(row,images,[...grouped.values()])]});
+      }
+      const limit=Math.min(100,Math.max(1,Number(url.searchParams.get("limit"))||24));
+      const offset=Math.max(0,Number(url.searchParams.get("offset"))||0);
+      const sort=url.searchParams.get("sort")==="likes"?"p.likes_count DESC,p.created_at DESC":"p.is_featured DESC,p.sales_count DESC,p.created_at DESC";
+      let query="WITH ranked_images AS (SELECT product_id,image_url,ROW_NUMBER() OVER (PARTITION BY product_id ORDER BY is_primary DESC,sort_order ASC) AS rn FROM product_images) SELECT p.id,p.slug,p.name_i18n_json,p.summary_i18n_json,p.description_html,p.description_i18n_json,p.supplier_price_cny,p.sale_price_cny,p.discount_price_cny,p.show_sale_price,p.show_discount_price,p.sales_count,p.likes_count,c.slug AS category_slug,c.name_i18n_json AS category_name_i18n_json,ri.image_url FROM products p LEFT JOIN categories c ON c.id=p.category_id LEFT JOIN ranked_images ri ON ri.product_id=p.id AND ri.rn=1 WHERE p.is_active=1";
+      const binds=[];
+      if(category){query+=" AND p.category_id=?";binds.push(category);}
+      query+=" ORDER BY "+sort+" LIMIT ? OFFSET ?";binds.push(limit,offset);
+      const result=await env.DB.prepare(query).bind(...binds).all();
+      return json({items:(result.results||[]).map(row=>mapProduct(row,row.image_url?[row.image_url]:[],[]))});
     }
     if (path === "/api/yupoo/image" && request.method === "GET") {
       const source = url.searchParams.get("url") || "";
