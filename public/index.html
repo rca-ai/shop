@@ -82,27 +82,34 @@ async function resolveProductImage(source){
   return source;
 }
 async function loadCatalogFromApi(productId=null){
- try{
-  const params=new URLSearchParams({locale,limit:productId?'1':'100'});if(productId)params.set('id',String(productId));
-  const res=await fetch('/api/products?'+params.toString(),{credentials:'same-origin',cache:'no-store'});
-  if(!res.ok)throw new Error('Product API returned '+res.status);
-  const payload=await res.json();
-  if(!Array.isArray(payload.items))throw new Error('Invalid product API response');
-  const mapped=await Promise.all(payload.items.map(async row=>({
-   id:row.id,name:row.name||row.slug,
-   summary:row.summary||(()=>{try{return JSON.parse(row.summary_i18n_json||'{}')[locale]||''}catch{return ''}})(),
-   description:productDescriptionText(row.description_html),
-   supplierPrice:row.supplier_price_cny==null?null:Number(row.supplier_price_cny),
-   cat:row.category_name||row.category_slug||'All',
-   price:row.price_cny==null?null:Number(row.price_cny),
-   old:row.discount_price_cny?Number(row.sale_price_cny):null,
-   likes:Number(row.likes_count||0),
-   img:await resolveProductImage(row.image_url),
-   images:await Promise.all((Array.isArray(row.images)&&row.images.length?row.images:[row.image_url]).filter(Boolean).map(resolveProductImage)),
-   options:Array.isArray(row.options)?row.options:[]
-  })));
-  demoProducts.splice(0,demoProducts.length,...mapped);activeCat='All';render();return {ok:true,count:mapped.length};
- }catch(error){console.error('Product catalog unavailable; demo products disabled.',error);demoProducts.splice(0,demoProducts.length);render();return {ok:false,count:0,error};}
+ const previousProducts=[...demoProducts];
+ let lastError=null;
+ for(let attempt=0;attempt<3;attempt++){
+  try{
+   const params=new URLSearchParams({locale,limit:productId?'1':'100'});if(productId)params.set('id',String(productId));
+   const res=await fetch('/api/products?'+params.toString(),{credentials:'same-origin',cache:'no-store'});
+   if(!res.ok)throw new Error('Product API returned '+res.status);
+   const payload=await res.json();
+   if(!Array.isArray(payload.items))throw new Error('Invalid product API response');
+   const mapped=await Promise.all(payload.items.map(async row=>({
+    id:row.id,name:row.name||row.slug,
+    summary:row.summary||(()=>{try{return JSON.parse(row.summary_i18n_json||'{}')[locale]||''}catch{return ''}})(),
+    description:productDescriptionText(row.description_html),
+    supplierPrice:row.supplier_price_cny==null?null:Number(row.supplier_price_cny),
+    cat:row.category_name||row.category_slug||'All',
+    price:row.price_cny==null?null:Number(row.price_cny),
+    old:row.discount_price_cny?Number(row.sale_price_cny):null,
+    likes:Number(row.likes_count||0),
+    img:await resolveProductImage(row.image_url),
+    images:await Promise.all((Array.isArray(row.images)&&row.images.length?row.images:[row.image_url]).filter(Boolean).map(async imageUrl=>{try{return await resolveProductImage(imageUrl)}catch(error){console.warn('Product image skipped',row.id,error);return imageUrl}})),
+    options:Array.isArray(row.options)?row.options:[]
+   })));
+   demoProducts.splice(0,demoProducts.length,...mapped);activeCat='All';render();return {ok:true,count:mapped.length};
+  }catch(error){lastError=error;console.warn('Product catalog request failed; retrying',attempt+1,error);if(attempt<2)await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)));}
+ }
+ if(previousProducts.length){demoProducts.splice(0,demoProducts.length,...previousProducts);render();}
+ else {document.getElementById('products').innerHTML='<p class="muted" style="padding:24px 0">'+(locale==='ko'?'상품 서버 응답이 지연되고 있습니다. 다시 시도해 주세요.':locale==='th'?'เซิร์ฟเวอร์สินค้าตอบสนองช้า โปรดลองอีกครั้ง':locale==='zh'?'商品服务器响应延迟，请重试。':locale==='vi'?'Máy chủ sản phẩm phản hồi chậm. Vui lòng thử lại.':'Product server is taking too long. Please try again.')+' <button type="button" onclick="loadCatalogFromApi()">↻</button></p>';}
+ console.error('Product catalog unavailable after retries.',lastError);return {ok:false,count:previousProducts.length,error:lastError};
 }
 let homepageSections=[];
 function applyHomepageCuration(){const featured=homepageSections.find(section=>section.key==='featured'),liked=homepageSections.find(section=>section.key==='likes');const pick=(section,fallback)=>{const ids=section?.product_ids||[];if(!ids.length)return fallback;const byId=new Map(demoProducts.map(product=>[String(product.id),product]));return ids.map(id=>byId.get(String(id))).filter(Boolean)};document.getElementById('featured').innerHTML=pick(featured,demoProducts.filter(p=>p.price!=null).slice(0,4)).slice(0,8).map(card).join('');document.getElementById('likedProducts').innerHTML=pick(liked,[...demoProducts].sort((a,b)=>b.likes-a.likes)).slice(0,8).map(card).join('');}
