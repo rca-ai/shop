@@ -92,7 +92,17 @@ export default {
         return json({ok:true,database:"readable",total_products:Number(counts?.total||0),active_products:Number(counts?.active||0),sample_product_found:!!sample,sample_product_active:sample?!!sample.is_active:null});
       } catch(error) {
         const message=String(error?.message||error).toLowerCase();
-        const code=message.includes("limit")||message.includes("exceed")?"d1_limit":message.includes("no such table")||message.includes("no such column")?"schema_mismatch":"d1_read_failed";
+        let code="d1_read_failed";
+        if(message.includes("daily row read limit")) code="daily_read_quota";
+        else if(message.includes("daily row write limit")) code="daily_write_quota";
+        else if(message.includes("exceeded maximum db size")||message.includes("maximum db size")) code="database_storage_full";
+        else if(message.includes("maximum account storage limit")) code="account_storage_full";
+        else if(message.includes("overloaded")||message.includes("too many resources")||message.includes("too many requests")) code="d1_overloaded";
+        else if(message.includes("exceeded its cpu time limit")) code="d1_cpu_limit";
+        else if(message.includes("exceeded its memory limit")) code="d1_memory_limit";
+        else if(message.includes("maximum response size limit")) code="query_response_too_large";
+        else if(message.includes("no such table")||message.includes("no such column")) code="schema_mismatch";
+        else if(message.includes("limit")||message.includes("exceed")) code="d1_other_limit";
         console.error("Catalog diagnostics failed",error);
         return json({ok:false,database:"unavailable",code},503);
       }
