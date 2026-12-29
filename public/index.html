@@ -81,9 +81,10 @@ async function resolveProductImage(source){
   }catch(e){console.warn('Image URL resolution failed',e);}
   return source;
 }
-async function loadCatalogFromApi(){
+async function loadCatalogFromApi(productId=null){
  try{
-  const res=await fetch('/api/products?locale='+encodeURIComponent(locale)+'&limit=100',{credentials:'same-origin',cache:'no-store'});
+  const params=new URLSearchParams({locale,limit:productId?'1':'100'});if(productId)params.set('id',String(productId));
+  const res=await fetch('/api/products?'+params.toString(),{credentials:'same-origin',cache:'no-store'});
   if(!res.ok)throw new Error('Product API returned '+res.status);
   const payload=await res.json();
   if(!Array.isArray(payload.items))throw new Error('Invalid product API response');
@@ -123,7 +124,7 @@ async function loadHomepageLayout(){
 const requestedProductId=new URLSearchParams(location.search).get('product');
 if(requestedProductId)document.body.classList.add('productPage');
 render();
-loadCatalogFromApi().then(result=>{applyHomepageCuration();if(!requestedProductId)return;if(!result.ok){openDrawer(words[locale].details,'<p class="muted">'+(locale==='ko'?'상품 정보를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.':locale==='th'?'ไม่สามารถโหลดรายละเอียดสินค้าได้':locale==='zh'?'无法加载商品详情。':'Unable to load product details. Please try again.')+'</p>');return;}const product=demoProducts.find(item=>String(item.id)===String(requestedProductId));if(product)openProduct(product.id);else openDrawer(words[locale].details,'<p class="muted">'+(locale==='ko'?'상품을 찾을 수 없습니다.':locale==='th'?'ไม่พบสินค้า':locale==='zh'?'未找到商品':'Product not found')+'</p>');});
+loadCatalogFromApi(requestedProductId).then(result=>{applyHomepageCuration();if(!requestedProductId)return;if(!result.ok){openDrawer(words[locale].details,'<p class="muted">'+(locale==='ko'?'상품 정보를 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.':locale==='th'?'ไม่สามารถโหลดรายละเอียดสินค้าได้':locale==='zh'?'无法加载商品详情。':'Unable to load product details. Please try again.')+'</p>');return;}const product=demoProducts.find(item=>String(item.id)===String(requestedProductId));if(product)openProduct(product.id);else openDrawer(words[locale].details,'<p class="muted">'+(locale==='ko'?'상품을 찾을 수 없습니다.':locale==='th'?'ไม่พบสินค้า':locale==='zh'?'未找到商品':'Product not found')+'</p>');});
 loadHomepageLayout();
 </script>
 </body>
