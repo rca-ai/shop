@@ -752,20 +752,23 @@ function normalizeI18n(value){
 
 function sanitizeRichHtml(value){
   let html=String(value||"").slice(0,30000).replace(/<(script|style|iframe|object|svg|math)[^>]*>[\s\S]*?<\/\1\s*>/gi,"");
+  const safeStyle=(raw)=>String(raw||"").split(";").map(rule=>{const colon=rule.indexOf(":");if(colon<0)return "";const key=rule.slice(0,colon).trim().toLowerCase(),val=rule.slice(colon+1).trim();if(key==="font-size"&&/^(?:[8-9]|[1-3][0-9]|4[0-8])(?:px|pt)$/.test(val))return key+":"+val;if(key==="color"&&/^#[0-9a-f]{3}(?:[0-9a-f]{3})?$/i.test(val))return key+":"+val;if(key==="text-align"&&/^(left|center|right|justify)$/.test(val.toLowerCase()))return key+":"+val.toLowerCase();if(key==="font-weight"&&/^(normal|bold|[1-9]00)$/.test(val.toLowerCase()))return key+":"+val.toLowerCase();if(key==="font-style"&&/^(normal|italic)$/.test(val.toLowerCase()))return key+":"+val.toLowerCase();if(key==="text-decoration"&&/^(none|underline|line-through)$/.test(val.toLowerCase()))return key+":"+val.toLowerCase();if(key==="line-height"&&/^(?:1(?:\.[0-9]{1,2})?|2(?:\.[0-5]{1,2})?)$/.test(val))return key+":"+val;return "";}).filter(Boolean).join(";");
   html=html.replace(/<\/?([a-z0-9]+)\b([^>]*)>/gi,(tag,name,attributes)=>{
     const lower=name.toLowerCase();
-    if(!["p","br","strong","b","em","i","u","ul","ol","li","blockquote","a"].includes(lower))return "";
-    if(tag.startsWith("</"))return `</${lower}>`;
+    if(!["p","div","h2","h3","span","br","strong","b","em","i","u","ul","ol","li","blockquote","a"].includes(lower))return "";
+    if(tag.startsWith("</"))return lower==="br"?"":"</"+lower+">";
     if(lower==="a"){
-      const href=attributes.match(/\bhref\s*=\s*(["'])(.*?)\1/i)?.[2]||"";
+      const href=attributes.match(/\bhref\s*=\s*(["\x27])(.*?)\1/i)?.[2]||"";
       if(!/^https:\/\//i.test(href))return "<a>";
-      return `<a href="${href.replace(/["<>]/g,"")}" target="_blank" rel="noopener noreferrer">`;
+      return "<a href=\""+href.replace(/["<>]/g,"")+"\" target=\"_blank\" rel=\"noopener noreferrer\">";
     }
-    return lower==="br"?"<br>":`<${lower}>`;
+    const styleMatch=attributes.match(/\bstyle\s*=\s*(["\x27])(.*?)\1/i);
+    const style=safeStyle(styleMatch?.[2]||"");
+    const styleAttr=style?" style=\""+style+"\"":"";
+    return lower==="br"?"<br>":"<"+lower+styleAttr+">";
   });
   return html;
 }
-
 function plainTextToRichHtml(value){return String(value||"").split(/\r?\n/).map(line=>`<p>${line.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")}</p>`).join("");}
 
 function normalizeDescriptionI18n(value, fallback=""){
