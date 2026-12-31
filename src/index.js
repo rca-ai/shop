@@ -391,6 +391,54 @@ async function handleShopRequest(request, env) {
       return new Response(JSON.stringify({ok:true}),{status:200,headers:{...JSON_HEADERS,"set-cookie":"shop_session=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0"}});
     }
 
+
+    if (path.startsWith("/api/customer/")) {
+      const customer = await getCustomer(request,env);
+      if (!customer) return json({error:"unauthorized"},401);
+      if (path === "/api/customer/profile" && request.method === "GET") {
+        const user = await env.DB.prepare("SELECT id,email,name,phone,postal_code,address1,address2,preferred_locale,preferred_currency,created_at FROM users WHERE id=? AND role='customer' LIMIT 1").bind(customer.id).first();
+        return user ? json({ok:true,user}) : json({error:"unauthorized"},401);
+      }
+      if (path === "/api/customer/profile" && request.method === "PATCH") {
+        const body=await request.json().catch(()=>null);if(!body||typeof body!=="object")return json({error:"invalid_json"},400);
+        const name=String(body.name||"").trim().slice(0,120),phone=String(body.phone||"").trim().slice(0,80),postal=String(body.postal_code||"").trim().slice(0,40),address1=String(body.address1||"").trim().slice(0,500),address2=String(body.address2||"").trim().slice(0,500);
+        const locale=SUPPORTED_LOCALES.includes(body.preferred_locale)?body.preferred_locale:"ko",currency=["CNY","KRW","USD","THB","VND"].includes(body.preferred_currency)?body.preferred_currency:"KRW";
+        if(!name)return json({error:"name_required"},400);
+        await env.DB.prepare("UPDATE users SET name=?,phone=?,postal_code=?,address1=?,address2=?,preferred_locale=?,preferred_currency=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND role='customer'").bind(name,phone,postal,address1,address2,locale,currency,customer.id).run();return json({ok:true});
+      }
+      if (path === "/api/customer/password" && request.method === "POST") {
+        const body=await request.json().catch(()=>null),current=String(body?.current_password||""),next=String(body?.new_password||"");
+        if(next.length<6||next.length>128)return json({error:"password_length"},400);
+        const row=await env.DB.prepare("SELECT password_hash FROM users WHERE id=? AND role='customer' LIMIT 1").bind(customer.id).first();
+        if(!row||!(await verifyPassword(current,row.password_hash)))return json({error:"current_password_invalid"},400);
+        const hash=await hashPassword(next);await env.DB.prepare("UPDATE users SET password_hash=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND role='customer'").bind(hash,customer.id).run();return json({ok:true});
+      }
+      if (path === "/api/customer/orders" && request.method === "GET") {
+        const result=await env.DB.prepare("SELECT id,order_number,status,payment_status,total_cny,total_display_amount,display_currency,created_at FROM orders WHERE user_id=? ORDER BY created_at DESC LIMIT 50").bind(customer.id).all();
+        const orders=result.results||[];if(!orders.length)return json({items:[]});
+        const ids=orders.map(o=>o.id),placeholders=ids.map(()=>"?").join(",");
+        const itemRows=await env.DB.prepare("SELECT order_id,product_name_snapshot,option_snapshot_json,unit_price_cny,quantity,line_total_cny,image_url_snapshot FROM order_items WHERE order_id IN ("+placeholders+") ORDER BY rowid").bind(...ids).all();
+        const grouped=new Map();for(const item of itemRows.results||[]){if(!grouped.has(item.order_id))grouped.set(item.order_id,[]);grouped.get(item.order_id).push(item);}
+        return json({items:orders.map(order=>({...order,items:grouped.get(order.id)||[]}))});
+      }
+      if (path === "/api/customer/likes" && request.method === "GET") {
+        const result=await env.DB.prepare("SELECT l.id AS like_id,p.id,p.slug,p.name_i18n_json,p.summary_i18n_json,p.sale_price_cny,p.discount_price_cny,p.show_sale_price,p.show_discount_price,(SELECT image_url FROM product_images i WHERE i.product_id=p.id ORDER BY i.is_primary DESC,i.sort_order LIMIT 1) AS image_url FROM likes l JOIN products p ON p.id=l.product_id WHERE l.user_id=? AND p.is_active=1 ORDER BY l.created_at DESC LIMIT 100").bind(customer.id).all();
+        const locale=SUPPORTED_LOCALES.includes(url.searchParams.get("locale"))?url.searchParams.get("locale"):"ko";
+        return json({items:(result.results||[]).map(row=>({...row,name:parseI18n(row.name_i18n_json,locale),summary:parseI18n(row.summary_i18n_json,locale),price_cny:row.show_discount_price&&row.discount_price_cny!==null?row.discount_price_cny:(row.show_sale_price?row.sale_price_cny:null)}))});
+      }
+      if (path === "/api/customer/likes" && request.method === "POST") {
+        const body=await request.json().catch(()=>null),productId=String(body?.product_id||"");if(!productId)return json({error:"product_id_required"},400);
+        const product=await env.DB.prepare("SELECT id FROM products WHERE id=? AND is_active=1 LIMIT 1").bind(productId).first();if(!product)return json({error:"product_not_found"},404);
+        const existing=await env.DB.prepare("SELECT id FROM likes WHERE user_id=? AND product_id=? LIMIT 1").bind(customer.id,productId).first();
+        if(!existing)await env.DB.prepare("INSERT INTO likes (id,product_id,user_id) VALUES (?,?,?)").bind(crypto.randomUUID(),productId,customer.id).run();return json({ok:true,liked:true});
+      }
+      if (path === "/api/customer/likes" && request.method === "DELETE") {
+        const productId=String(url.searchParams.get("product_id")||"");if(!productId)return json({error:"product_id_required"},400);
+        await env.DB.prepare("DELETE FROM likes WHERE user_id=? AND product_id=?").bind(customer.id,productId).run();return json({ok:true,liked:false});
+      }
+      return json({error:"not_found"},404);
+    }
+
     if (path === "/api/admin/overview" && request.method === "GET") {
       const admin = await getAdmin(request,env);
       if (!admin) return json({error:"unauthorized"},401);
@@ -859,7 +907,7 @@ async function getCustomer(request,env){
   const token=cookieValue(request.headers.get("Cookie")||"","shop_session");
   if(!token)return null;
   const hash=await sha256(token);
-  return await env.DB.prepare("SELECT u.id,u.email,u.name FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.role='customer' LIMIT 1").bind(hash,new Date().toISOString()).first();
+  return await env.DB.prepare("SELECT u.id,u.email,u.name,u.phone,u.postal_code,u.address1,u.address2,u.preferred_locale,u.preferred_currency FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.role='customer' LIMIT 1").bind(hash,new Date().toISOString()).first();
 }
 function cookieValue(cookie,name){const item=cookie.split(";").map(x=>x.trim()).find(x=>x.startsWith(name+"="));return item?item.slice(name.length+1):"";}
 function randomToken(){const b=crypto.getRandomValues(new Uint8Array(32));return btoa(String.fromCharCode(...b)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");}
