@@ -185,7 +185,7 @@ async function handleShopRequest(request, env) {
       const limit=Math.min(100,Math.max(1,Number(url.searchParams.get("limit"))||24));
       const offset=Math.max(0,Number(url.searchParams.get("offset"))||0);
       const sort=url.searchParams.get("sort")==="likes"?"p.likes_count DESC,p.created_at DESC":"p.is_featured DESC,p.sales_count DESC,p.created_at DESC";
-      let query="WITH ranked_images AS (SELECT product_id,image_url,ROW_NUMBER() OVER (PARTITION BY product_id ORDER BY is_primary DESC,sort_order ASC) AS rn FROM product_images) SELECT p.id,p.category_id,p.slug,p.name_i18n_json,p.summary_i18n_json,p.description_html,p.description_i18n_json,p.supplier_price_cny,p.sale_price_cny,p.discount_price_cny,p.show_sale_price,p.show_discount_price,p.sales_count,p.likes_count,c.slug AS category_slug,c.name_i18n_json AS category_name_i18n_json,ri.image_url FROM products p LEFT JOIN categories c ON c.id=p.category_id LEFT JOIN ranked_images ri ON ri.product_id=p.id AND ri.rn=1 WHERE p.is_active=1";
+      let query="SELECT p.id,p.category_id,p.slug,p.name_i18n_json,p.summary_i18n_json,p.description_html,p.description_i18n_json,p.supplier_price_cny,p.sale_price_cny,p.discount_price_cny,p.show_sale_price,p.show_discount_price,p.sales_count,p.likes_count,c.slug AS category_slug,c.name_i18n_json AS category_name_i18n_json,(SELECT pi.image_url FROM product_images pi WHERE pi.product_id=p.id ORDER BY pi.is_primary DESC,pi.sort_order ASC LIMIT 1) AS image_url FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.is_active=1";
       const binds=[];
       if(category){query+=" AND p.category_id=?";binds.push(category);}
       const search=String(url.searchParams.get("q")||"").trim().slice(0,100);
