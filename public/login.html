@@ -1,71 +1,22 @@
 <!doctype html>
-<html lang="ko">
-<head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SHOP 로그인</title>
-<style>
-:root{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;color:#202820;background:#f7f5f0}
-*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px}
-.box{width:min(460px,100%);background:#fff;border:1px solid #e6e9e5;border-radius:20px;padding:32px}
-h1{font:32px Georgia,serif;letter-spacing:3px;margin:0 0 8px}.muted{color:#778078;line-height:1.6}
-label{display:block;margin:18px 0 7px}input{width:100%;padding:14px;border:1px solid #dfe4de;border-radius:10px;font:inherit}
-button{width:100%;padding:15px;border:0;border-radius:28px;background:#263e35;color:white;font:inherit;margin-top:22px;cursor:pointer}
-a{color:#345447}#notice{min-height:22px;color:#9a4942;line-height:1.5;font-size:14px}.links{display:flex;gap:12px;flex-wrap:wrap;font-size:14px}
-</style>
-</head>
-<body>
-<main class="box">
-<h1>SHOP</h1><h2>로그인 / Sign in</h2>
-<p class="muted">일반 회원과 관리자 모두 이 화면에서 로그인합니다.</p>
-<form id="login">
-<label for="email">이메일</label><input id="email" type="email" autocomplete="username" required>
-<label for="password">비밀번호</label><input id="password" type="password" autocomplete="current-password" required>
-<button id="submit" type="submit">로그인</button>
-</form>
-<p id="notice" role="status" aria-live="polite"></p>
-<div class="links"><a href="/register.html">회원가입</a><a href="/tracking.html">비회원 주문조회</a><a href="/">쇼핑몰로 돌아가기</a></div>
-</main>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SHOP 로그인</title>
+<style>:root{font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;color:#202820;background:#f7f5f0}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px}.box{width:min(460px,100%);background:#fff;border:1px solid #e6e9e5;border-radius:20px;padding:32px}h1{font:32px Georgia,serif;letter-spacing:3px;margin:0 0 8px}.muted{color:#778078;line-height:1.6}label{display:block;margin:18px 0 7px}input{width:100%;padding:14px;border:1px solid #dfe4de;border-radius:10px;font:inherit}button{width:100%;padding:15px;border:0;border-radius:28px;background:#263e35;color:white;font:inherit;margin-top:22px;cursor:pointer}a{color:#345447}#notice{min-height:22px;color:#9a4942;line-height:1.5;font-size:14px}.links{display:flex;gap:12px;flex-wrap:wrap;font-size:14px}.locale{position:absolute;top:18px;right:18px;padding:8px;border:1px solid #dfe4de;border-radius:8px;background:#fff}</style></head>
+<body><select id="locale" class="locale" aria-label="Language"><option value="ko">한국어</option><option value="en">English</option><option value="th">ไทย</option><option value="vi">Tiếng Việt</option><option value="zh">中文</option></select>
+<main class="box"><h1>SHOP</h1><h2 id="heading">로그인</h2><p class="muted" id="intro">일반 회원과 관리자 모두 이 화면에서 로그인합니다.</p>
+<form id="login"><label for="email" id="emailLabel">이메일</label><input id="email" type="email" autocomplete="username" required><label for="password" id="passwordLabel">비밀번호</label><input id="password" type="password" autocomplete="current-password" required><button id="submit" type="submit">로그인</button></form>
+<p id="notice" role="status" aria-live="polite"></p><div class="links"><a id="registerLink" href="/register.html">회원가입</a><a id="trackingLink" href="/tracking.html">비회원 주문조회</a><a id="homeLink" href="/">쇼핑몰로 돌아가기</a></div></main>
 <script>
 const $=id=>document.getElementById(id);
-async function readJson(response){
- const raw=await response.text();
- try{return JSON.parse(raw);}catch{return {error:"invalid_server_response",message:"서버 응답을 확인할 수 없습니다. 잠시 후 다시 시도해 주세요."};}
-}
-$("login").addEventListener("submit",async event=>{
- event.preventDefault();
- const email=$("email").value.trim().toLowerCase(),password=$("password").value;
- const button=$("submit"),notice=$("notice");
- button.disabled=true;button.textContent="확인 중...";notice.textContent="";
- try{
-   // 관리자 API를 먼저 확인하고, 관리자 계정이 아니면 일반 회원 API로 인증합니다.
-   const adminResponse=await fetch("/api/admin/login",{method:"POST",headers:{"content-type":"application/json","accept":"application/json"},credentials:"include",cache:"no-store",body:JSON.stringify({email,password})});
-   const adminData=await readJson(adminResponse);
-   if(adminResponse.ok){
-     location.replace(adminData.must_change_password?"/admin/change-password.html":"/admin/");
-     return;
-   }
-   const memberResponse=await fetch("/api/auth/login",{method:"POST",headers:{"content-type":"application/json","accept":"application/json"},credentials:"include",cache:"no-store",body:JSON.stringify({email,password})});
-   const memberData=await readJson(memberResponse);
-   if(memberResponse.ok){
-     const next=new URLSearchParams(location.search).get("next");
-     location.replace(next==="checkout"?"/checkout.html":"/account.html?locale="+encodeURIComponent(new URLSearchParams(location.search).get("locale")||"ko"));
-     return;
-   }
-   if(email==="guidrthai@gmail.com" && adminData.detail){
-     const hints={
-       admin_email_not_configured:"Cloudflare의 ADMIN_EMAIL 설정을 확인해 주세요.",
-       admin_email_secret_mismatch:"Cloudflare ADMIN_EMAIL과 입력한 이메일이 일치하지 않습니다.",
-       admin_password_hash_missing:"관리자 계정이 아직 생성되지 않았습니다. Cloudflare에 ADMIN_BOOTSTRAP_PASSWORD Secret을 설정한 뒤 다시 로그인해 주세요.",
-       admin_bootstrap_password_missing:"관리자 최초 등록용 ADMIN_BOOTSTRAP_PASSWORD Secret이 없습니다. Cloudflare 설정에서 등록해 주세요.",
-       admin_password_hash_mismatch:"관리자 비밀번호 검증에 실패했습니다. 입력한 비밀번호와 운영 서버의 관리자 계정 설정을 확인해 주세요.",
-       admin_password_verification_failed:"입력한 비밀번호가 운영 서버의 관리자 계정에 저장된 비밀번호와 일치하지 않습니다. Cloudflare Secret 또는 DB 연결 상태도 확인해야 합니다.",
-       admin_bootstrap_password_invalid:"관리자 계정이 아직 생성되지 않았거나 최초 등록용 비밀번호가 일치하지 않습니다. Cloudflare의 관리자 Secret 설정을 확인해 주세요."
-     };
-     throw new Error(hints[adminData.detail]||"관리자 인증에 실패했습니다.");
-   }
-   throw new Error(memberData.message||"이메일 또는 비밀번호가 올바르지 않습니다.");
- }catch(error){notice.textContent=error.message||"로그인에 실패했습니다.";}
- finally{button.disabled=false;button.textContent="로그인";}
-});
-</script>
-</body></html>
+const M={
+ko:{heading:"로그인",intro:"일반 회원과 관리자 모두 이 화면에서 로그인합니다.",email:"이메일",password:"비밀번호",submit:"로그인",checking:"확인 중...",register:"회원가입",tracking:"비회원 주문조회",home:"쇼핑몰로 돌아가기",invalid:"이메일 또는 비밀번호가 올바르지 않습니다.",server:"서버 응답을 확인할 수 없습니다. 잠시 후 다시 시도해 주세요.",admin_email_not_configured:"Cloudflare의 ADMIN_EMAIL 설정을 확인해 주세요.",admin_email_secret_mismatch:"Cloudflare ADMIN_EMAIL과 입력한 이메일이 일치하지 않습니다.",admin_password_hash_missing:"관리자 계정이 아직 생성되지 않았습니다. 운영 설정을 확인해 주세요.",admin_bootstrap_password_missing:"관리자 최초 등록 설정이 없습니다. Cloudflare 설정을 확인해 주세요.",admin_password_hash_mismatch:"관리자 비밀번호 검증에 실패했습니다. 운영 서버의 관리자 계정 설정을 확인해 주세요.",admin_password_verification_failed:"관리자 비밀번호 검증에 실패했습니다. 관리자 설정을 확인해 주세요.",admin_bootstrap_password_invalid:"관리자 최초 등록 설정을 확인해 주세요."},
+en:{heading:"Sign in",intro:"Customers and administrators can sign in here.",email:"Email address",password:"Password",submit:"Sign in",checking:"Checking...",register:"Create account",tracking:"Guest order lookup",home:"Return to shop",invalid:"The email or password is incorrect.",server:"Unable to read the server response. Please try again.",admin_email_not_configured:"Check the ADMIN_EMAIL setting in Cloudflare.",admin_email_secret_mismatch:"The email does not match the configured ADMIN_EMAIL.",admin_password_hash_missing:"The administrator account has not been created. Check the server configuration.",admin_bootstrap_password_missing:"The initial administrator setup is missing. Check Cloudflare settings.",admin_password_hash_mismatch:"Administrator password verification failed. Check the server account configuration.",admin_password_verification_failed:"Administrator password verification failed. Check administrator settings.",admin_bootstrap_password_invalid:"Check the initial administrator setup in Cloudflare."},
+th:{heading:"เข้าสู่ระบบ",intro:"ลูกค้าและผู้ดูแลระบบสามารถเข้าสู่ระบบได้ที่นี่",email:"อีเมล",password:"รหัสผ่าน",submit:"เข้าสู่ระบบ",checking:"กำลังตรวจสอบ...",register:"สมัครสมาชิก",tracking:"ตรวจสอบคำสั่งซื้อแบบไม่สมัครสมาชิก",home:"กลับไปที่ร้านค้า",invalid:"อีเมลหรือรหัสผ่านไม่ถูกต้อง",server:"ไม่สามารถอ่านการตอบกลับจากเซิร์ฟเวอร์ โปรดลองอีกครั้ง",admin_email_not_configured:"โปรดตรวจสอบ ADMIN_EMAIL ใน Cloudflare",admin_email_secret_mismatch:"อีเมลไม่ตรงกับ ADMIN_EMAIL ที่ตั้งค่าไว้",admin_password_hash_missing:"ยังไม่ได้สร้างบัญชีผู้ดูแล โปรดตรวจสอบการตั้งค่าเซิร์ฟเวอร์",admin_bootstrap_password_missing:"ไม่มีการตั้งค่าเริ่มต้นของผู้ดูแล โปรดตรวจสอบ Cloudflare",admin_password_hash_mismatch:"ตรวจสอบรหัสผ่านผู้ดูแลไม่สำเร็จ โปรดตรวจสอบการตั้งค่าบัญชี",admin_password_verification_failed:"ตรวจสอบรหัสผ่านผู้ดูแลไม่สำเร็จ โปรดตรวจสอบการตั้งค่า",admin_bootstrap_password_invalid:"โปรดตรวจสอบการตั้งค่าเริ่มต้นของผู้ดูแลใน Cloudflare"},
+vi:{heading:"Đăng nhập",intro:"Khách hàng và quản trị viên có thể đăng nhập tại đây.",email:"Địa chỉ email",password:"Mật khẩu",submit:"Đăng nhập",checking:"Đang kiểm tra...",register:"Đăng ký",tracking:"Tra cứu đơn hàng khách",home:"Quay lại cửa hàng",invalid:"Email hoặc mật khẩu không chính xác.",server:"Không thể đọc phản hồi máy chủ. Vui lòng thử lại.",admin_email_not_configured:"Kiểm tra ADMIN_EMAIL trong Cloudflare.",admin_email_secret_mismatch:"Email không khớp với ADMIN_EMAIL đã cấu hình.",admin_password_hash_missing:"Tài khoản quản trị chưa được tạo. Kiểm tra cấu hình máy chủ.",admin_bootstrap_password_missing:"Thiếu thiết lập quản trị ban đầu. Kiểm tra Cloudflare.",admin_password_hash_mismatch:"Xác minh mật khẩu quản trị không thành công. Kiểm tra cấu hình tài khoản.",admin_password_verification_failed:"Xác minh mật khẩu quản trị không thành công. Kiểm tra cài đặt quản trị.",admin_bootstrap_password_invalid:"Kiểm tra thiết lập quản trị ban đầu trong Cloudflare."},
+zh:{heading:"登录",intro:"普通会员和管理员均可在此登录。",email:"电子邮箱",password:"密码",submit:"登录",checking:"正在验证...",register:"注册",tracking:"游客订单查询",home:"返回商店",invalid:"邮箱或密码不正确。",server:"无法读取服务器响应，请稍后重试。",admin_email_not_configured:"请检查 Cloudflare 中的 ADMIN_EMAIL 设置。",admin_email_secret_mismatch:"输入的邮箱与已配置的 ADMIN_EMAIL 不一致。",admin_password_hash_missing:"管理员账户尚未创建，请检查服务器配置。",admin_bootstrap_password_missing:"缺少管理员初始设置，请检查 Cloudflare 配置。",admin_password_hash_mismatch:"管理员密码验证失败，请检查服务器账户设置。",admin_password_verification_failed:"管理员密码验证失败，请检查管理员设置。",admin_bootstrap_password_invalid:"请检查 Cloudflare 中的管理员初始设置。"}
+};
+let locale=new URLSearchParams(location.search).get("locale")||localStorage.getItem("shopLocale")||"ko";if(!M[locale])locale="ko";
+function paint(){const t=M[locale];document.documentElement.lang=locale;["heading","intro"].forEach(k=>$(k).textContent=t[k]);$("emailLabel").textContent=t.email;$("passwordLabel").textContent=t.password;$("submit").textContent=t.submit;$("registerLink").textContent=t.register;$("trackingLink").textContent=t.tracking;$("homeLink").textContent=t.home;$("locale").value=locale;document.querySelectorAll(".links a").forEach(a=>{const u=new URL(a.href,location.origin);u.searchParams.set("locale",locale);a.href=u.pathname+u.search;});}
+$("locale").onchange=()=>{locale=$("locale").value;localStorage.setItem("shopLocale",locale);const u=new URL(location.href);u.searchParams.set("locale",locale);history.replaceState(null,"",u);paint();$("notice").textContent="";};paint();
+async function readJson(response){const raw=await response.text();try{return JSON.parse(raw);}catch{return {error:"invalid_server_response"};}}
+$("login").addEventListener("submit",async event=>{event.preventDefault();const email=$("email").value.trim().toLowerCase(),password=$("password").value,button=$("submit"),notice=$("notice"),t=M[locale];button.disabled=true;button.textContent=t.checking;notice.textContent="";try{const adminResponse=await fetch("/api/admin/login",{method:"POST",headers:{"content-type":"application/json","accept":"application/json"},credentials:"include",cache:"no-store",body:JSON.stringify({email,password})}),adminData=await readJson(adminResponse);if(adminResponse.ok){location.replace(adminData.must_change_password?"/admin/change-password.html":"/admin/");return;}const memberResponse=await fetch("/api/auth/login",{method:"POST",headers:{"content-type":"application/json","accept":"application/json"},credentials:"include",cache:"no-store",body:JSON.stringify({email,password})}),memberData=await readJson(memberResponse);if(memberResponse.ok){const next=new URLSearchParams(location.search).get("next");location.replace(next==="checkout"?"/checkout.html?locale="+locale:"/account.html?locale="+locale);return;}if(email==="guidrthai@gmail.com"&&adminData.detail)throw new Error(t[adminData.detail]||t.invalid);throw new Error(memberData.message||t.invalid);}catch(error){notice.textContent=error.message||t.invalid;}finally{button.disabled=false;button.textContent=t.submit;}});
+</script></body></html>
