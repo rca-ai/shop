@@ -636,7 +636,7 @@ async function handleShopRequest(request, env) {
         const valueInputs=new Map((Array.isArray(item.values)?item.values:[]).map(value=>[String(value.id||""),value]));
         for(const value of valueRows.results||[]){if(value.option_id!==option.id)continue;const v=valueInputs.get(String(value.id));if(!v)continue;const valueNames=parseI18nObject(value.value_i18n_json);if(!String(valueNames[locale]||"").trim()&&String(v.text||"").trim()){valueNames[locale]=String(v.text).trim().slice(0,500);statements.push(env.DB.prepare("UPDATE option_values SET value_i18n_json=? WHERE id=? AND option_id=?").bind(JSON.stringify(normalizeI18n(valueNames)),value.id,option.id));updated.option_values++;}}
       }
-      if(statements.length)await env.DB.batch(statements);return json({ok:true,id,locale,updated,protected_existing:true});
+      if(statements.length){try{await env.DB.batch(statements);}catch(error){console.error("Product localization D1 batch failed",{product_id:id,locale,statement_count:statements.length,error:String(error?.message||error)});return json({error:"translation_save_failed",message:"번역은 생성됐지만 D1 저장에 실패했습니다.",detail:String(error?.message||error).slice(0,500),id,locale,statement_count:statements.length},500);}}return json({ok:true,id,locale,updated,protected_existing:true});
     }
     if (path === "/api/admin/products") {
       const admin = await getAdmin(request,env);
