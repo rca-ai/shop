@@ -273,6 +273,36 @@ async function handleShopRequest(request, env) {
       }
       if(remaining)chunks.push(remaining);
 
+      // Prefer Cloudflare Workers AI to avoid public translation APIs' shared quotas.
+      if(env.AI&&typeof env.AI.run==="function"){
+        try{
+          const translatedParts=[];
+          for(const chunk of chunks){
+            let translated="",lastError="";
+            for(let attempt=0;attempt<3;attempt++){
+              try{
+                const result=await env.AI.run("@cf/meta/m2m100-1.2b",{
+                  text:chunk,
+                  source_language:source,
+                  target_language:target
+                });
+                translated=String(result?.translated_text||result?.translation||"").trim();
+                if(!translated)throw new Error("Workers AI returned an empty translation");
+                break;
+              }catch(error){
+                lastError=String(error?.message||error);
+                if(attempt<2)await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)));
+              }
+            }
+            if(!translated)throw new Error(lastError||"Workers AI translation unavailable");
+            translatedParts.push(translated);
+          }
+          return json({translated:translatedParts.join(" ").trim(),target,source,provider:"cloudflare-workers-ai"});
+        }catch(error){
+          console.warn("Cloudflare Workers AI translation failed; trying external providers",String(error?.message||error));
+        }
+      }
+
       // Start with MyMemory to avoid Google's frequent edge-runtime HTTP 429s.
       // If its public quota is exhausted, try a public LibreTranslate instance,
       // then Google as the final fallback.
