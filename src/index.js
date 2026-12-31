@@ -122,8 +122,9 @@ async function handleShopRequest(request, env) {
     }
 
     if (path === "/api/categories" && request.method === "GET") {
+      const locale = SUPPORTED_LOCALES.includes(url.searchParams.get("locale")) ? url.searchParams.get("locale") : "ko";
       const result = await env.DB.prepare("SELECT id, parent_id, name_i18n_json, slug FROM categories WHERE is_active=1 ORDER BY sort_order, slug").all();
-      return json({ items: result.results || [] });
+      return json({ items: (result.results || []).map(row => ({...row, name: parseI18n(row.name_i18n_json, locale)})) });
     }
 
     if (path === "/api/home-layout" && request.method === "GET") {
