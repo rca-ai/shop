@@ -19,7 +19,54 @@ function corsHeaders(request, env) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    const ttl = publicApiCacheTtl(request.method, url.pathname);
+    if (ttl > 0 && typeof caches !== "undefined" && caches.default) {
+      const cache = caches.default;
+      const key = new Request(url.toString(), { method: "GET" });
+      try {
+        const cached = await cache.match(key);
+        if (cached) {
+          const storedAt = Number(cached.headers.get("x-shop-cache-stored-at") || 0);
+          if (storedAt > 0 && Date.now() - storedAt < ttl * 1000) {
+            const headers = new Headers(cached.headers);
+            headers.set("x-shop-cache", "HIT");
+            headers.set("x-shop-cache-age", String(Math.floor((Date.now() - storedAt) / 1000)));
+            return new Response(cached.body, { status: cached.status, statusText: cached.statusText, headers });
+          }
+          await cache.delete(key);
+        }
+      } catch (error) {
+        console.warn("Public API cache read skipped", error);
+      }
+      const response = await handleShopRequest(request, env);
+      if (response.status === 200 && !response.headers.has("set-cookie")) {
+        const headers = new Headers(response.headers);
+        headers.set("cache-control", "public, max-age=" + ttl);
+        headers.set("x-shop-cache-stored-at", String(Date.now()));
+        const stored = new Response(response.clone().body, { status: response.status, statusText: response.statusText, headers });
+        const put = cache.put(key, stored).catch(error => console.warn("Public API cache write skipped", error));
+        if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(put);
+        else await put;
+      }
+      const headers = new Headers(response.headers);
+      headers.set("x-shop-cache", "MISS");
+      return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+    }
+    return handleShopRequest(request, env);
+  }
+};
+
+function publicApiCacheTtl(method, path) {
+  if (method !== "GET") return 0;
+  if (path === "/api/products") return 60;
+  if (path === "/api/categories" || path === "/api/home-layout") return 120;
+  if (path === "/api/settings" || path === "/api/payment-methods") return 300;
+  return 0;
+}
+
+async function handleShopRequest(request, env) {
     const url = new URL(request.url);
     const path = url.pathname;
     if (request.method === "OPTIONS") {
@@ -740,8 +787,7 @@ export default {
 
     if (path.startsWith("/api/")) return json({ error: "not_found" }, 404);
     return env.ASSETS.fetch(request);
-  }
-};
+}
 
 function safeJsonArray(value){try{const parsed=JSON.parse(value||"[]");return Array.isArray(parsed)?parsed:[];}catch{return [];}}
 
