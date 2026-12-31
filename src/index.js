@@ -303,7 +303,7 @@ async function handleShopRequest(request, env) {
           if(Number(result?.responseStatus||0)!==200||!translated||/^MYMEMORY WARNING/i.test(translated))throw new Error(String(result?.responseDetails||"MyMemory returned an empty result"));
           translatedParts.push(translated);
         }
-        const translated=translatedParts.join("").trim();
+        const translated=translatedParts.join(" ").trim();
         if(translated)return json({translated,target,source,provider:"mymemory"});
       }catch(error){
         console.warn("Translation providers unavailable",{googleStatus,googleError,mymemoryError:String(error?.message||error)});
