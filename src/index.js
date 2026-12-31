@@ -281,10 +281,11 @@ async function handleShopRequest(request, env) {
             let translated="",lastError="";
             for(let attempt=0;attempt<3;attempt++){
               try{
+                const aiLanguage={ko:"korean",en:"english",th:"thai",vi:"vietnamese",zh:"chinese"};
                 const result=await env.AI.run("@cf/meta/m2m100-1.2b",{
                   text:chunk,
-                  source_language:source,
-                  target_language:target
+                  source_lang:aiLanguage[source]||source,
+                  target_lang:aiLanguage[target]||target
                 });
                 translated=String(result?.translated_text||result?.translation||"").trim();
                 if(!translated)throw new Error("Workers AI returned an empty translation");
