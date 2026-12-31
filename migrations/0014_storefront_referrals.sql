@@ -17,3 +17,7 @@ CREATE INDEX IF NOT EXISTS idx_orders_referral_agent ON orders(referral_agent_us
 INSERT OR IGNORE INTO shop_settings(key,value) VALUES
 ('referral_settings','{"commission_rate":5,"discount_rate":3}'),
 ('shipping_page','{"title":"배송정보","html":"<h2>배송 진행 단계</h2><ol><li><strong>주문입력</strong> — 상품과 배송 정보를 입력해 주문을 접수합니다.</li><li><strong>입금</strong> — 주문 금액을 확인하고 결제를 완료합니다.</li><li><strong>현지선적</strong> — 상품을 준비해 현지에서 선적합니다.</li><li><strong>수령</strong> — 배송된 상품을 전달받습니다.</li></ol>"}');
+
+INSERT INTO shop_settings(key,value,updated_at) VALUES
+('homepage_footer','{"copy_i18n_json":{"ko":"","en":"","th":"","vi":"","zh":""},"links_i18n_json":{"ko":"© 2026 SHOP","en":"© 2026 SHOP","th":"© 2026 SHOP","vi":"© 2026 SHOP","zh":"© 2026 SHOP"}}',CURRENT_TIMESTAMP)
+ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP;
