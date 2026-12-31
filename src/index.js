@@ -174,7 +174,7 @@ async function handleShopRequest(request, env) {
         const derivedSupplierPrice=extractKoreanShippingPrice(koreanSummary);
         const effectiveSalePrice=row.sale_price_cny??(derivedSupplierPrice===null?null:derivedSupplierPrice*2);
         const effectivePrice=row.show_discount_price&&row.discount_price_cny!==null?row.discount_price_cny:(row.show_sale_price?effectiveSalePrice:null);
-        return {...row,supplier_price_cny:row.supplier_price_cny??derivedSupplierPrice,sale_price_cny:effectiveSalePrice,price_cny:effectivePrice,name:parseI18nExactLocale(row.name_i18n_json,locale)||row.slug,summary:parseI18nExactLocale(row.summary_i18n_json,locale),description_html:parseI18nExactLocale(row.description_i18n_json,locale)||(locale==="ko"?row.description_html||"":""),category_name:parseI18n(row.category_name_i18n_json,locale),image_url:images[0]||null,images,options};
+        return {...row,supplier_price_cny:row.supplier_price_cny??derivedSupplierPrice,sale_price_cny:effectiveSalePrice,price_cny:effectivePrice,name:parseI18nExactLocale(row.name_i18n_json,locale)||parseI18nExactLocale(row.name_i18n_json,"ko")||row.slug,summary:parseI18nExactLocale(row.summary_i18n_json,locale)||parseI18nExactLocale(row.summary_i18n_json,"ko"),description_html:parseI18nExactLocale(row.description_i18n_json,locale)||parseI18nExactLocale(row.description_i18n_json,"ko")||row.description_html||"",category_name:parseI18n(row.category_name_i18n_json,locale),image_url:images[0]||null,images,options};
       };
       if (productId) {
         const row=await env.DB.prepare(baseSelect+" AND p.id=? LIMIT 1").bind(productId).first();
@@ -185,8 +185,8 @@ async function handleShopRequest(request, env) {
         ]);
         const grouped=new Map();
         for(const option of optionRows.results||[]){
-          if(!grouped.has(option.id))grouped.set(option.id,{name:parseI18nExactLocale(option.name_i18n_json,locale),required:!!option.required,values:[]});
-          if(option.value_i18n_json!==null)grouped.get(option.id).values.push({value:parseI18nExactLocale(option.value_i18n_json,locale),price_delta_cny:Number(option.price_delta_cny||0)});
+          if(!grouped.has(option.id))grouped.set(option.id,{name:parseI18nExactLocale(option.name_i18n_json,locale)||parseI18nExactLocale(option.name_i18n_json,"ko"),required:!!option.required,values:[]});
+          if(option.value_i18n_json!==null)grouped.get(option.id).values.push({value:parseI18nExactLocale(option.value_i18n_json,locale)||parseI18nExactLocale(option.value_i18n_json,"ko"),price_delta_cny:Number(option.price_delta_cny||0)});
         }
         const images=(imageRows.results||[]).map(item=>item.image_url).filter(Boolean);
         return json({items:[mapProduct(row,images,[...grouped.values()])]});
@@ -264,52 +264,85 @@ async function handleShopRequest(request, env) {
       const source=SUPPORTED_LOCALES.includes(body.source)?body.source:"ko";
       if(!text||!SUPPORTED_LOCALES.includes(target)||target===source)return json({error:"invalid_translation_request"},400);
 
-      // Google Translate's unofficial endpoint can intermittently reject requests
-      // from edge runtimes. Try both public hosts before using MyMemory as fallback.
-      const googleHosts=["translate.googleapis.com","translate.google.com"];
-      let googleStatus=null,googleError="";
-      for(const host of googleHosts){
-        try{
-          const endpoint=new URL("https://"+host+"/translate_a/single");
-          endpoint.searchParams.set("client","gtx");endpoint.searchParams.set("sl",source);endpoint.searchParams.set("tl",target);endpoint.searchParams.set("dt","t");endpoint.searchParams.set("q",text);
-          const response=await fetch(endpoint,{headers:{"user-agent":"Mozilla/5.0","accept":"application/json"}});
-          googleStatus=response.status;
-          if(!response.ok){googleError="Google Translate HTTP "+response.status;continue;}
-          const result=await response.json().catch(()=>null);
-          const translated=Array.isArray(result?.[0])?result[0].map(segment=>segment?.[0]||"").join("").trim():"";
-          if(translated)return json({translated,target,source,provider:"google"});
-          googleError="Google Translate returned an empty result";
-        }catch(error){googleError=String(error?.message||error||"Google Translate request failed");}
+      const chunks=[];let remaining=text;
+      while(remaining.length>450){
+        let cut=remaining.lastIndexOf(" ",450);
+        if(cut<180)cut=450;
+        chunks.push(remaining.slice(0,cut));
+        remaining=remaining.slice(cut);
       }
+      if(remaining)chunks.push(remaining);
 
-      // MyMemory accepts shorter requests; split long descriptions into safe chunks.
+      // Start with MyMemory to avoid Google's frequent edge-runtime HTTP 429s.
+      // If its public quota is exhausted, try a public LibreTranslate instance,
+      // then Google as the final fallback.
+      let myMemoryError="",libreError="",googleError="",googleStatus=null;
       try{
-        const chunks=[];let remaining=text;
-        while(remaining.length>450){
-          let cut=remaining.lastIndexOf(" ",450);
-          if(cut<180)cut=450;
-          chunks.push(remaining.slice(0,cut));
-          remaining=remaining.slice(cut);
-        }
-        if(remaining)chunks.push(remaining);
         const translatedParts=[];
         for(const chunk of chunks){
-          const endpoint=new URL("https://api.mymemory.translated.net/get");
-          endpoint.searchParams.set("q",chunk);endpoint.searchParams.set("langpair",source+"|"+target);
-          const response=await fetch(endpoint,{headers:{"user-agent":"Mozilla/5.0","accept":"application/json"}});
-          if(!response.ok)throw new Error("MyMemory HTTP "+response.status);
-          const result=await response.json().catch(()=>null);
-          const translated=String(result?.responseData?.translatedText||"").trim();
-          if(Number(result?.responseStatus||0)!==200||!translated||/^MYMEMORY WARNING/i.test(translated))throw new Error(String(result?.responseDetails||"MyMemory returned an empty result"));
+          let translated="",lastError="";
+          for(let attempt=0;attempt<3;attempt++){
+            try{
+              const endpoint=new URL("https://api.mymemory.translated.net/get");
+              endpoint.searchParams.set("q",chunk);endpoint.searchParams.set("langpair",source+"|"+target);
+              const response=await fetch(endpoint,{headers:{"user-agent":"Mozilla/5.0","accept":"application/json"}});
+              if(response.status===429||response.status>=500){
+                lastError="MyMemory HTTP "+response.status;
+                if(attempt<2)await new Promise(resolve=>setTimeout(resolve,700*(attempt+1)));
+                continue;
+              }
+              if(!response.ok)throw new Error("MyMemory HTTP "+response.status);
+              const result=await response.json().catch(()=>null);
+              const candidate=String(result?.responseData?.translatedText||"").trim();
+              if(Number(result?.responseStatus||0)!==200||!candidate||/^MYMEMORY WARNING/i.test(candidate))throw new Error(String(result?.responseDetails||"MyMemory returned an empty result"));
+              translated=candidate;break;
+            }catch(error){lastError=String(error?.message||error);if(attempt<2)await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)));}
+          }
+          if(!translated)throw new Error(lastError||"MyMemory translation unavailable");
           translatedParts.push(translated);
         }
-        const translated=translatedParts.join(" ").trim();
-        if(translated)return json({translated,target,source,provider:"mymemory"});
-      }catch(error){
-        console.warn("Translation providers unavailable",{googleStatus,googleError,mymemoryError:String(error?.message||error)});
-        return json({error:"translation_unavailable",message:"Automatic translation providers are temporarily unavailable. Please retry later.",google_status:googleStatus,google_error:googleError,fallback_error:String(error?.message||error)},502);
-      }
-      return json({error:"translation_unavailable",message:"Automatic translation providers returned no translation.",google_status:googleStatus,google_error:googleError},502);
+        return json({translated:translatedParts.join(" ").trim(),target,source,provider:"mymemory"});
+      }catch(error){myMemoryError=String(error?.message||error);}
+
+      try{
+        const translatedParts=[];
+        for(const chunk of chunks){
+          const response=await fetch("https://translate.argosopentech.com/translate",{
+            method:"POST",headers:{"content-type":"application/json","accept":"application/json"},
+            body:JSON.stringify({q:chunk,source,target,format:"text"})
+          });
+          if(!response.ok)throw new Error("LibreTranslate HTTP "+response.status);
+          const result=await response.json().catch(()=>null);
+          const translated=String(result?.translatedText||"").trim();
+          if(!translated)throw new Error("LibreTranslate returned an empty result");
+          translatedParts.push(translated);
+        }
+        return json({translated:translatedParts.join(" ").trim(),target,source,provider:"libretranslate"});
+      }catch(error){libreError=String(error?.message||error);}
+
+      try{
+        const translatedParts=[];
+        for(const chunk of chunks){
+          const endpoint=new URL("https://translate.googleapis.com/translate_a/single");
+          endpoint.searchParams.set("client","gtx");endpoint.searchParams.set("sl",source);endpoint.searchParams.set("tl",target);endpoint.searchParams.set("dt","t");endpoint.searchParams.set("q",chunk);
+          const response=await fetch(endpoint,{headers:{"user-agent":"Mozilla/5.0","accept":"application/json"}});
+          googleStatus=response.status;
+          if(!response.ok)throw new Error("Google Translate HTTP "+response.status);
+          const result=await response.json().catch(()=>null);
+          const translated=Array.isArray(result?.[0])?result[0].map(segment=>segment?.[0]||"").join("").trim():"";
+          if(!translated)throw new Error("Google Translate returned an empty result");
+          translatedParts.push(translated);
+        }
+        return json({translated:translatedParts.join(" ").trim(),target,source,provider:"google"});
+      }catch(error){googleError=String(error?.message||error);}
+
+      console.warn("All translation providers unavailable",{myMemoryError,libreError,googleError});
+      return json({
+        error:"translation_unavailable",
+        message:"All automatic translation providers are temporarily unavailable.",
+        google_status:googleStatus,
+        provider_errors:{mymemory:myMemoryError,libretranslate:libreError,google:googleError}
+      },502);
     }
 
     if (path === "/api/admin/yupoo/import" && request.method === "POST") {
