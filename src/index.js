@@ -96,7 +96,7 @@ async function handleShopRequest(request, env) {
     }
 
 
-    if(path==="/api/storefront-config"&&request.method==="GET"){const rows=await env.DB.prepare("SELECT key,value FROM shop_settings WHERE key IN ('storefront_branding','shipping_page')").all();const s=Object.fromEntries((rows.results||[]).map(r=>[r.key,parseJsonObject(r.value)]));return json({branding:s.storefront_branding||{},shipping:s.shipping_page||{}});}
+    if(path==="/api/storefront-config"&&request.method==="GET"){const rows=await env.DB.prepare("SELECT key,value FROM shop_settings WHERE key IN ('storefront_branding','shipping_page','storefront_currency_settings')").all();const s=Object.fromEntries((rows.results||[]).map(r=>[r.key,parseJsonObject(r.value)]));const baseRates={CNY:1,KRW:200,USD:0.14,THB:5,VND:3600};const markup=Math.max(50,Math.min(200,Number(s.storefront_currency_settings?.markup_percent)||100));return json({branding:s.storefront_branding||{},shipping:s.shipping_page||{},currency_settings:{base_currency:"CNY",base_rates:baseRates,markup_percent:markup,effective_rates:Object.fromEntries(Object.entries(baseRates).map(([code,rate])=>[code,rate*markup/100]))}});}
     if(path==="/api/shipping-info"&&request.method==="GET"){const row=await env.DB.prepare("SELECT value FROM shop_settings WHERE key='shipping_page' LIMIT 1").first();return json(parseJsonObject(row?.value)||{});}
     if (path === "/api/settings" && request.method === "GET") {
       const rows = await env.DB.prepare("SELECT key, value FROM shop_settings").all();
@@ -766,6 +766,7 @@ async function handleShopRequest(request, env) {
     }
 
 
+    if(path==="/api/admin/currency-settings"){const admin=await getAdmin(request,env);if(!admin)return json({error:"unauthorized"},401);const defaults={markup_percent:100};if(request.method==="GET"){const row=await env.DB.prepare("SELECT value FROM shop_settings WHERE key='storefront_currency_settings' LIMIT 1").first();const saved=parseJsonObject(row?.value)||defaults;return json({markup_percent:Math.max(50,Math.min(200,Number(saved.markup_percent)||100)),base_currency:"CNY",base_rates:{CNY:1,KRW:200,USD:0.14,THB:5,VND:3600}});}if(request.method!=="PUT")return json({error:"method_not_allowed"},405);const body=await request.json().catch(()=>({}));const percent=Number(body.markup_percent);if(!Number.isFinite(percent)||percent<50||percent>200)return json({error:"invalid_markup_percent",message:"표시 환율 비율은 50~200% 사이여야 합니다."},400);await env.DB.prepare("INSERT INTO shop_settings(key,value,updated_at) VALUES('storefront_currency_settings',?,CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP").bind(JSON.stringify({markup_percent:Math.round(percent*10)/10})).run();return json({ok:true,markup_percent:Math.round(percent*10)/10});}
     if(path==="/api/admin/storefront-config"){
       const admin=await getAdmin(request,env);if(!admin)return json({error:"unauthorized"},401);
       if(request.method==="GET"){const row=await env.DB.prepare("SELECT value FROM shop_settings WHERE key='storefront_branding' LIMIT 1").first();return json({settings:parseJsonObject(row?.value)||{}});}
@@ -954,7 +955,7 @@ async function handleShopRequest(request, env) {
       const displayCurrency=["CNY","KRW","USD","THB","VND"].includes(body.display_currency)?body.display_currency:"KRW";
       const paymentMethodId=String(body.payment_method_id||"");
       if(paymentMethodId){const method=await env.DB.prepare("SELECT id FROM payment_methods WHERE id=? AND is_active=1").bind(paymentMethodId).first();if(!method)return json({error:"payment_method_unavailable"},409);}
-      const rates={CNY:1,KRW:200,USD:0.14,THB:5,VND:3600};
+      const rateRow=await env.DB.prepare("SELECT value FROM shop_settings WHERE key='storefront_currency_settings' LIMIT 1").first();const markup=Math.max(50,Math.min(200,Number(parseJsonObject(rateRow?.value)?.markup_percent)||100));const baseRates={CNY:1,KRW:200,USD:0.14,THB:5,VND:3600};const rates=Object.fromEntries(Object.entries(baseRates).map(([code,rate])=>[code,rate*markup/100]));
       const customer=body.customer&&typeof body.customer==="object"?body.customer:{};
       const email=String(customer.email||"").trim().toLowerCase();
       const name=String(customer.name||"").trim().slice(0,160);
