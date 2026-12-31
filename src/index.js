@@ -627,7 +627,7 @@ async function handleShopRequest(request, env) {
       if(!String(summaries[locale]||"").trim()&&String(input.summary||"").trim()){summaries[locale]=String(input.summary).trim().slice(0,10000);updated.summary=true;}
       const sourceDescription=String(descriptions.ko||product.description_html||"");
       if(!String(descriptions[locale]||"").trim()&&String(input.description_html||"").trim()&&sourceDescription){descriptions[locale]=sanitizeRichHtml(input.description_html);updated.description=true;}
-      if(updated.name||updated.summary||updated.description)statements.push(env.DB.prepare("UPDATE products SET name_i18n_json=?,summary_i18n_json=?,description_i18n_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(JSON.stringify(normalizeI18n(names)),JSON.stringify(normalizeDescriptionI18n(descriptions,product.description_html)),id));
+      if(updated.name||updated.summary||updated.description)statements.push(env.DB.prepare("UPDATE products SET name_i18n_json=?,summary_i18n_json=?,description_i18n_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(JSON.stringify(normalizeI18n(names)),JSON.stringify(normalizeI18n(summaries)),JSON.stringify(normalizeDescriptionI18n(descriptions,product.description_html)),id));
       const optionRows=await env.DB.prepare("SELECT id,name_i18n_json FROM product_options WHERE product_id=?").bind(id).all();
       const valueRows=await env.DB.prepare("SELECT ov.id,ov.option_id,ov.value_i18n_json FROM option_values ov JOIN product_options po ON po.id=ov.option_id WHERE po.product_id=?").bind(id).all();
       const optionInputs=new Map((Array.isArray(body.options)?body.options:[]).map(item=>[String(item.id||""),item]));
