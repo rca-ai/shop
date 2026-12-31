@@ -174,7 +174,7 @@ async function handleShopRequest(request, env) {
         const derivedSupplierPrice=extractKoreanShippingPrice(koreanSummary);
         const effectiveSalePrice=row.sale_price_cny??(derivedSupplierPrice===null?null:derivedSupplierPrice*2);
         const effectivePrice=row.show_discount_price&&row.discount_price_cny!==null?row.discount_price_cny:(row.show_sale_price?effectiveSalePrice:null);
-        return {...row,supplier_price_cny:row.supplier_price_cny??derivedSupplierPrice,sale_price_cny:effectiveSalePrice,price_cny:effectivePrice,name:parseI18n(row.name_i18n_json,locale),summary:parseI18n(row.summary_i18n_json,locale),description_html:parseI18n(row.description_i18n_json,locale)||row.description_html||"",category_name:parseI18n(row.category_name_i18n_json,locale),image_url:images[0]||null,images,options};
+        return {...row,supplier_price_cny:row.supplier_price_cny??derivedSupplierPrice,sale_price_cny:effectiveSalePrice,price_cny:effectivePrice,name:parseI18nExactLocale(row.name_i18n_json,locale)||row.slug,summary:parseI18nExactLocale(row.summary_i18n_json,locale),description_html:parseI18nExactLocale(row.description_i18n_json,locale)||(locale==="ko"?row.description_html||"":""),category_name:parseI18n(row.category_name_i18n_json,locale),image_url:images[0]||null,images,options};
       };
       if (productId) {
         const row=await env.DB.prepare(baseSelect+" AND p.id=? LIMIT 1").bind(productId).first();
@@ -956,6 +956,10 @@ function normalizeDescriptionI18n(value, fallback=""){
   const output=Object.fromEntries(SUPPORTED_LOCALES.map(locale=>[locale,sanitizeRichHtml(source[locale]||"")]));
   if(!output.ko)output.ko=sanitizeRichHtml(fallback);
   return output;
+}
+
+function parseI18nExactLocale(value, locale) {
+  try { const parsed = JSON.parse(value || "{}"); return typeof parsed[locale] === "string" ? parsed[locale] : ""; } catch { return ""; }
 }
 
 function parseI18n(value, locale) {
