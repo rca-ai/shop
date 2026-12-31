@@ -25,5 +25,5 @@ SUPPORTED_LOCALES = "ko,en,th,vi,zh"
 name = "EMAIL"
 remote = true
 
-[[ai]]
+[ai]
 binding = "AI"
