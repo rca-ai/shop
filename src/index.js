@@ -185,8 +185,8 @@ async function handleShopRequest(request, env) {
         ]);
         const grouped=new Map();
         for(const option of optionRows.results||[]){
-          if(!grouped.has(option.id))grouped.set(option.id,{name:parseI18n(option.name_i18n_json,locale),required:!!option.required,values:[]});
-          if(option.value_i18n_json!==null)grouped.get(option.id).values.push({value:parseI18n(option.value_i18n_json,locale),price_delta_cny:Number(option.price_delta_cny||0)});
+          if(!grouped.has(option.id))grouped.set(option.id,{name:parseI18nExactLocale(option.name_i18n_json,locale),required:!!option.required,values:[]});
+          if(option.value_i18n_json!==null)grouped.get(option.id).values.push({value:parseI18nExactLocale(option.value_i18n_json,locale),price_delta_cny:Number(option.price_delta_cny||0)});
         }
         const images=(imageRows.results||[]).map(item=>item.image_url).filter(Boolean);
         return json({items:[mapProduct(row,images,[...grouped.values()])]});
