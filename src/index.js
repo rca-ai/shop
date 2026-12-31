@@ -95,6 +95,9 @@ async function handleShopRequest(request, env) {
       return json({ ok: true, service: "shop-api", version: "1.00", baseCurrency: "CNY", locales: ["ko","en","th","vi","zh"] });
     }
 
+
+    if(path==="/api/storefront-config"&&request.method==="GET"){const rows=await env.DB.prepare("SELECT key,value FROM shop_settings WHERE key IN ('storefront_branding','shipping_page')").all();const s=Object.fromEntries((rows.results||[]).map(r=>[r.key,parseJsonObject(r.value)]));return json({branding:s.storefront_branding||{},shipping:s.shipping_page||{}});}
+    if(path==="/api/shipping-info"&&request.method==="GET"){const row=await env.DB.prepare("SELECT value FROM shop_settings WHERE key='shipping_page' LIMIT 1").first();return json(parseJsonObject(row?.value)||{});}
     if (path === "/api/settings" && request.method === "GET") {
       const rows = await env.DB.prepare("SELECT key, value FROM shop_settings").all();
       const settings = Object.fromEntries((rows.results || []).map(row => [row.key, row.value]));
@@ -636,6 +639,28 @@ async function handleShopRequest(request, env) {
         throw error;
       }
       return json({ok:true,id},request.method==="POST"?201:200);
+    }
+
+
+    if(path==="/api/admin/storefront-config"){
+      const admin=await getAdmin(request,env);if(!admin)return json({error:"unauthorized"},401);
+      if(request.method==="GET"){const row=await env.DB.prepare("SELECT value FROM shop_settings WHERE key='storefront_branding' LIMIT 1").first();return json({settings:parseJsonObject(row?.value)||{}});}
+      if(request.method!=="PUT")return json({error:"method_not_allowed"},405);const body=await request.json().catch(()=>({}));const title=String(body.title||"").trim().slice(0,80);const favicon=String(body.favicon_data_url||"").trim();
+      if(!title)return json({error:"title_required"},400);if(favicon&&(!favicon.startsWith("data:image/")||favicon.length>700000))return json({error:"invalid_favicon"},400);
+      await env.DB.prepare("INSERT INTO shop_settings(key,value,updated_at) VALUES('storefront_branding',?,CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP").bind(JSON.stringify({title,favicon_data_url:favicon})).run();return json({ok:true});
+    }
+    if(path==="/api/admin/shipping-page"){
+      const admin=await getAdmin(request,env);if(!admin)return json({error:"unauthorized"},401);if(request.method==="GET"){const row=await env.DB.prepare("SELECT value FROM shop_settings WHERE key='shipping_page' LIMIT 1").first();return json({content:parseJsonObject(row?.value)||{}});}if(request.method!=="PUT")return json({error:"method_not_allowed"},405);
+      const body=await request.json().catch(()=>({}));const html=sanitizeRichHtml(String(body.html||"").slice(0,30000));const title=String(body.title||"배송정보").trim().slice(0,100);await env.DB.prepare("INSERT INTO shop_settings(key,value,updated_at) VALUES('shipping_page',?,CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP").bind(JSON.stringify({title,html})).run();return json({ok:true});
+    }
+    if(path==="/api/admin/referral-settings"){
+      const admin=await getAdmin(request,env);if(!admin)return json({error:"unauthorized"},401);if(admin.admin_level!=="super_admin")return json({error:"forbidden"},403);if(request.method==="GET"){const row=await env.DB.prepare("SELECT value FROM shop_settings WHERE key='referral_settings' LIMIT 1").first();return json({settings:parseJsonObject(row?.value)||{commission_rate:5,discount_rate:3}});}if(request.method!=="PUT")return json({error:"method_not_allowed"},405);
+      const body=await request.json().catch(()=>({}));const commission=Number(body.commission_rate),discount=Number(body.discount_rate);if(!Number.isFinite(commission)||!Number.isFinite(discount)||commission<0||commission>50||discount<0||discount>50)return json({error:"invalid_rates"},400);await env.DB.prepare("INSERT INTO shop_settings(key,value,updated_at) VALUES('referral_settings',?,CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP").bind(JSON.stringify({commission_rate:commission,discount_rate:discount})).run();return json({ok:true});
+    }
+    if(path==="/api/referral/me"){
+      const customer=await getCustomer(request,env);if(!customer)return json({error:"unauthorized"},401);if(!customer.is_referral_agent)return json({error:"referral_agent_required"},403);
+      if(request.method==="POST"){const body=await request.json().catch(()=>({}));let code=String(body.code||"").trim().toUpperCase().replace(/[^A-Z0-9-]/g,"").slice(0,24);if(!code)code="R"+crypto.randomUUID().replace(/-/g,"").slice(0,9).toUpperCase();if(!/^[A-Z0-9-]{4,24}$/.test(code))return json({error:"invalid_code"},400);try{await env.DB.prepare("INSERT INTO referral_codes(id,agent_user_id,code) VALUES(?,?,?)").bind(crypto.randomUUID(),customer.id,code).run();}catch(error){if(String(error).includes("UNIQUE"))return json({error:"code_unavailable"},409);throw error;}return json({ok:true,code},201);}
+      if(request.method!=="GET")return json({error:"method_not_allowed"},405);const codes=await env.DB.prepare("SELECT code,is_active,created_at FROM referral_codes WHERE agent_user_id=? ORDER BY created_at DESC").bind(customer.id).all();const orders=await env.DB.prepare("SELECT o.order_number,o.created_at,o.status,o.payment_status,o.total_cny,o.referral_discount_cny,o.referral_commission_cny,o.customer_snapshot_json FROM orders o WHERE o.referral_agent_user_id=? ORDER BY o.created_at DESC LIMIT 100").bind(customer.id).all();return json({codes:codes.results||[],orders:(orders.results||[]).map(o=>({...o,customer:parseJsonObject(o.customer_snapshot_json)}))});
     }
 
     if (path === "/api/admin/home-layout") {
