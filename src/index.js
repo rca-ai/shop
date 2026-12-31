@@ -693,12 +693,13 @@ async function handleShopRequest(request, env) {
       const admin = await getAdmin(request,env);
       if (!admin) return json({error:"unauthorized"},401);
       if (request.method === "GET") {
-        try{const result = await env.DB.prepare("SELECT u.id,u.email,u.name,u.phone,u.postal_code,u.address1,u.address2,u.email_verified_at,u.created_at,u.member_tier,u.admin_level,u.role,(SELECT COUNT(*) FROM orders o WHERE o.user_id=u.id OR lower(o.guest_email)=lower(u.email)) AS order_count,(SELECT COALESCE(SUM(o.total_cny),0) FROM orders o WHERE (o.user_id=u.id OR lower(o.guest_email)=lower(u.email)) AND o.payment_status='paid') AS paid_total_cny,(SELECT MAX(o.created_at) FROM orders o WHERE o.user_id=u.id OR lower(o.guest_email)=lower(u.email)) AS last_order_at FROM users u ORDER BY u.created_at DESC").all();return json({items:result.results||[]});}
+        try{const result = await env.DB.prepare("SELECT u.id,u.email,u.name,u.phone,u.postal_code,u.address1,u.address2,u.email_verified_at,u.created_at,u.member_tier,u.admin_level,u.is_referral_agent,u.role,(SELECT COUNT(*) FROM orders o WHERE o.user_id=u.id OR lower(o.guest_email)=lower(u.email)) AS order_count,(SELECT COALESCE(SUM(o.total_cny),0) FROM orders o WHERE (o.user_id=u.id OR lower(o.guest_email)=lower(u.email)) AND o.payment_status='paid') AS paid_total_cny,(SELECT MAX(o.created_at) FROM orders o WHERE o.user_id=u.id OR lower(o.guest_email)=lower(u.email)) AS last_order_at FROM users u ORDER BY u.created_at DESC").all();return json({items:result.results||[]});}
         catch(error){if(!String(error?.message||error).includes("admin_level"))throw error;const result=await env.DB.prepare("SELECT u.id,u.email,u.name,u.phone,u.postal_code,u.address1,u.address2,u.email_verified_at,u.created_at,u.member_tier,CASE WHEN u.role='admin' THEN 'super_admin' ELSE 'normal' END AS admin_level,u.role,(SELECT COUNT(*) FROM orders o WHERE o.user_id=u.id OR lower(o.guest_email)=lower(u.email)) AS order_count,(SELECT COALESCE(SUM(o.total_cny),0) FROM orders o WHERE (o.user_id=u.id OR lower(o.guest_email)=lower(u.email)) AND o.payment_status='paid') AS paid_total_cny,(SELECT MAX(o.created_at) FROM orders o WHERE o.user_id=u.id OR lower(o.guest_email)=lower(u.email)) AS last_order_at FROM users u ORDER BY u.created_at DESC").all();return json({items:result.results||[]});}
       }
       if (request.method !== "PATCH") return json({error:"method_not_allowed"},405);
       const body = await request.json().catch(()=>({}));
       const id = String(body?.id||"");
+      if(body?.is_referral_agent!==undefined){if(admin.admin_level!=="super_admin")return json({error:"permission_change_forbidden"},403);if(!id)return json({error:"member_not_found"},400);const result=await env.DB.prepare("UPDATE users SET is_referral_agent=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND role='customer'").bind(body.is_referral_agent?1:0,id).run();return result.meta?.changes?json({ok:true}):json({error:"member_not_found"},404);}
       if(body?.admin_level!==undefined){
         const level=String(body.admin_level);if(!id||!["super_admin","admin","normal"].includes(level))return json({error:"invalid_admin_level"},400);
         if(admin.admin_level!=="super_admin")return json({error:"permission_change_forbidden"},403);
@@ -948,7 +949,7 @@ async function getCustomer(request,env){
   const token=cookieValue(request.headers.get("Cookie")||"","shop_session");
   if(!token)return null;
   const hash=await sha256(token);
-  return await env.DB.prepare("SELECT u.id,u.email,u.name,u.phone,u.postal_code,u.address1,u.address2,u.preferred_locale,u.preferred_currency FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.role='customer' LIMIT 1").bind(hash,new Date().toISOString()).first();
+  return await env.DB.prepare("SELECT u.id,u.email,u.name,u.phone,u.postal_code,u.address1,u.address2,u.preferred_locale,u.preferred_currency,u.is_referral_agent FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.role='customer' LIMIT 1").bind(hash,new Date().toISOString()).first();
 }
 function cookieValue(cookie,name){const item=cookie.split(";").map(x=>x.trim()).find(x=>x.startsWith(name+"="));return item?item.slice(name.length+1):"";}
 function randomToken(){const b=crypto.getRandomValues(new Uint8Array(32));return btoa(String.fromCharCode(...b)).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"");}
@@ -988,5 +989,7 @@ function adminPermissionForPath(path){
   if(path.startsWith("/api/admin/orders"))return "orders";
   if(path.startsWith("/api/admin/payment-methods"))return "payments";
   if(path.startsWith("/api/admin/staff"))return "staff";
+  if(path.startsWith("/api/admin/referral-settings"))return "members";
+  if(path.startsWith("/api/admin/storefront-config")||path.startsWith("/api/admin/shipping-page"))return "homepage";
   return "dashboard";
 }
