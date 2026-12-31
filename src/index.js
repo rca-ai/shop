@@ -514,6 +514,29 @@ async function handleShopRequest(request, env) {
       return json({ok:true,updated:statements.length});
     }
 
+    if(path==="/api/admin/localization/product"&&request.method==="PATCH"){
+      const admin=await getAdmin(request,env);if(!admin)return json({error:"unauthorized"},401);
+      const body=await request.json().catch(()=>({}));const id=String(body.id||"").trim(),locale=String(body.locale||"");
+      if(!id||!SUPPORTED_LOCALES.includes(locale)||locale==="ko")return json({error:"invalid_localization_request"},400);
+      const product=await env.DB.prepare("SELECT id,name_i18n_json,summary_i18n_json,description_html,description_i18n_json FROM products WHERE id=? LIMIT 1").bind(id).first();
+      if(!product)return json({error:"product_not_found"},404);
+      const names=parseI18nObject(product.name_i18n_json),summaries=parseI18nObject(product.summary_i18n_json),descriptions=parseI18nObject(product.description_i18n_json),input=body.translations&&typeof body.translations==="object"?body.translations:{};
+      const updated={name:false,summary:false,description:false,options:0,option_values:0},statements=[];
+      if(!String(names[locale]||"").trim()&&String(input.name||"").trim()){names[locale]=String(input.name).trim().slice(0,10000);updated.name=true;}
+      if(!String(summaries[locale]||"").trim()&&String(input.summary||"").trim()){summaries[locale]=String(input.summary).trim().slice(0,10000);updated.summary=true;}
+      const sourceDescription=String(descriptions.ko||product.description_html||"");
+      if(!String(descriptions[locale]||"").trim()&&String(input.description_html||"").trim()&&sourceDescription){descriptions[locale]=sanitizeRichHtml(input.description_html);updated.description=true;}
+      if(updated.name||updated.summary||updated.description)statements.push(env.DB.prepare("UPDATE products SET name_i18n_json=?,summary_i18n_json=?,description_i18n_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(JSON.stringify(normalizeI18n(names)),JSON.stringify(normalizeDescriptionI18n(descriptions,product.description_html)),id));
+      const optionRows=await env.DB.prepare("SELECT id,name_i18n_json FROM product_options WHERE product_id=?").bind(id).all();
+      const valueRows=await env.DB.prepare("SELECT ov.id,ov.option_id,ov.value_i18n_json FROM option_values ov JOIN product_options po ON po.id=ov.option_id WHERE po.product_id=?").bind(id).all();
+      const optionInputs=new Map((Array.isArray(body.options)?body.options:[]).map(item=>[String(item.id||""),item]));
+      for(const option of optionRows.results||[]){const item=optionInputs.get(String(option.id));if(!item)continue;const optionNames=parseI18nObject(option.name_i18n_json);
+        if(!String(optionNames[locale]||"").trim()&&String(item.name||"").trim()){optionNames[locale]=String(item.name).trim().slice(0,500);statements.push(env.DB.prepare("UPDATE product_options SET name_i18n_json=? WHERE id=? AND product_id=?").bind(JSON.stringify(normalizeI18n(optionNames)),option.id,id));updated.options++;}
+        const valueInputs=new Map((Array.isArray(item.values)?item.values:[]).map(value=>[String(value.id||""),value]));
+        for(const value of valueRows.results||[]){if(value.option_id!==option.id)continue;const v=valueInputs.get(String(value.id));if(!v)continue;const valueNames=parseI18nObject(value.value_i18n_json);if(!String(valueNames[locale]||"").trim()&&String(v.text||"").trim()){valueNames[locale]=String(v.text).trim().slice(0,500);statements.push(env.DB.prepare("UPDATE option_values SET value_i18n_json=? WHERE id=? AND option_id=?").bind(JSON.stringify(normalizeI18n(valueNames)),value.id,option.id));updated.option_values++;}}
+      }
+      if(statements.length)await env.DB.batch(statements);return json({ok:true,id,locale,updated,protected_existing:true});
+    }
     if (path === "/api/admin/products") {
       const admin = await getAdmin(request,env);
       if (!admin) return json({error:"unauthorized"},401);
@@ -995,7 +1018,7 @@ async function getAdmin(request,env){
 
 function adminPermissionForPath(path){
   if(path==="/api/admin/overview")return "dashboard";
-  if(path.startsWith("/api/admin/products")||path.startsWith("/api/admin/yupoo")||path==="/api/admin/translate")return "products";
+  if(path.startsWith("/api/admin/products")||path.startsWith("/api/admin/yupoo")||path==="/api/admin/translate"||path.startsWith("/api/admin/localization"))return "products";
   if(path.startsWith("/api/admin/categories"))return "catalog";
   if(path.startsWith("/api/admin/home-layout"))return "homepage";
   if(path.startsWith("/api/admin/members"))return "members";
