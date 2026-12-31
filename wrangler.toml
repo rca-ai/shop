@@ -24,3 +24,6 @@ SUPPORTED_LOCALES = "ko,en,th,vi,zh"
 [[send_email]]
 name = "EMAIL"
 remote = true
+
+[[ai]]
+binding = "AI"
