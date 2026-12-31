@@ -128,7 +128,7 @@ async function handleShopRequest(request, env) {
 
     if (path === "/api/home-layout" && request.method === "GET") {
       const locale = SUPPORTED_LOCALES.includes(url.searchParams.get("locale")) ? url.searchParams.get("locale") : "ko";
-      try{const result = await env.DB.prepare("SELECT h.section_key,h.title_i18n_json,h.sort_order,s.settings_json FROM homepage_sections h LEFT JOIN homepage_section_settings s ON s.section_key=h.section_key WHERE h.is_active=1 ORDER BY h.sort_order,h.section_key").all();return json({items:(result.results||[]).map(row=>({key:row.section_key,title:parseI18n(row.title_i18n_json,locale),sort_order:row.sort_order,...parseJsonObject(row.settings_json)}))});}
+      try{const result = await env.DB.prepare("SELECT h.section_key,h.title_i18n_json,h.sort_order,s.settings_json,(SELECT value FROM shop_settings WHERE key='homepage_footer' LIMIT 1) AS footer_json FROM homepage_sections h LEFT JOIN homepage_section_settings s ON s.section_key=h.section_key WHERE h.is_active=1 ORDER BY h.sort_order,h.section_key").all();return json({items:(result.results||[]).map(row=>({key:row.section_key,title:parseI18n(row.title_i18n_json,locale),sort_order:row.sort_order,...parseJsonObject(row.settings_json)})),footer:parseJsonObject(result.results?.[0]?.footer_json)});}
       catch(error){if(!String(error?.message||error).includes("homepage_section_settings"))throw error;const result=await env.DB.prepare("SELECT section_key,title_i18n_json,sort_order FROM homepage_sections WHERE is_active=1 ORDER BY sort_order,section_key").all();return json({items:(result.results||[]).map(row=>({key:row.section_key,title:parseI18n(row.title_i18n_json,locale),sort_order:row.sort_order}))});}
     }
 
@@ -158,7 +158,7 @@ async function handleShopRequest(request, env) {
       const locale = SUPPORTED_LOCALES.includes(url.searchParams.get("locale")) ? url.searchParams.get("locale") : "ko";
       const productId = url.searchParams.get("id");
       const category = url.searchParams.get("category");
-      const baseSelect = "SELECT p.id,p.slug,p.name_i18n_json,p.summary_i18n_json,p.description_html,p.description_i18n_json,p.supplier_price_cny,p.sale_price_cny,p.discount_price_cny,p.show_sale_price,p.show_discount_price,p.sales_count,p.likes_count,c.slug AS category_slug,c.name_i18n_json AS category_name_i18n_json FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.is_active=1";
+      const baseSelect = "SELECT p.id,p.category_id,p.slug,p.name_i18n_json,p.summary_i18n_json,p.description_html,p.description_i18n_json,p.supplier_price_cny,p.sale_price_cny,p.discount_price_cny,p.show_sale_price,p.show_discount_price,p.sales_count,p.likes_count,c.slug AS category_slug,c.name_i18n_json AS category_name_i18n_json FROM products p LEFT JOIN categories c ON c.id=p.category_id WHERE p.is_active=1";
       const mapProduct = (row, images=[], options=[]) => {
         const koreanSummary=parseI18n(row.summary_i18n_json,"ko");
         const derivedSupplierPrice=extractKoreanShippingPrice(koreanSummary);
@@ -184,9 +184,11 @@ async function handleShopRequest(request, env) {
       const limit=Math.min(100,Math.max(1,Number(url.searchParams.get("limit"))||24));
       const offset=Math.max(0,Number(url.searchParams.get("offset"))||0);
       const sort=url.searchParams.get("sort")==="likes"?"p.likes_count DESC,p.created_at DESC":"p.is_featured DESC,p.sales_count DESC,p.created_at DESC";
-      let query="WITH ranked_images AS (SELECT product_id,image_url,ROW_NUMBER() OVER (PARTITION BY product_id ORDER BY is_primary DESC,sort_order ASC) AS rn FROM product_images) SELECT p.id,p.slug,p.name_i18n_json,p.summary_i18n_json,p.description_html,p.description_i18n_json,p.supplier_price_cny,p.sale_price_cny,p.discount_price_cny,p.show_sale_price,p.show_discount_price,p.sales_count,p.likes_count,c.slug AS category_slug,c.name_i18n_json AS category_name_i18n_json,ri.image_url FROM products p LEFT JOIN categories c ON c.id=p.category_id LEFT JOIN ranked_images ri ON ri.product_id=p.id AND ri.rn=1 WHERE p.is_active=1";
+      let query="WITH ranked_images AS (SELECT product_id,image_url,ROW_NUMBER() OVER (PARTITION BY product_id ORDER BY is_primary DESC,sort_order ASC) AS rn FROM product_images) SELECT p.id,p.category_id,p.slug,p.name_i18n_json,p.summary_i18n_json,p.description_html,p.description_i18n_json,p.supplier_price_cny,p.sale_price_cny,p.discount_price_cny,p.show_sale_price,p.show_discount_price,p.sales_count,p.likes_count,c.slug AS category_slug,c.name_i18n_json AS category_name_i18n_json,ri.image_url FROM products p LEFT JOIN categories c ON c.id=p.category_id LEFT JOIN ranked_images ri ON ri.product_id=p.id AND ri.rn=1 WHERE p.is_active=1";
       const binds=[];
       if(category){query+=" AND p.category_id=?";binds.push(category);}
+      const search=String(url.searchParams.get("q")||"").trim().slice(0,100);
+      if(search){const pattern="%"+search.toLowerCase()+"%";query+=" AND (LOWER(COALESCE(json_extract(p.name_i18n_json,'$.'||?),'')) LIKE ? OR LOWER(COALESCE(json_extract(p.summary_i18n_json,'$.'||?),'')) LIKE ? OR LOWER(p.slug) LIKE ? OR LOWER(COALESCE(json_extract(c.name_i18n_json,'$.'||?),'')) LIKE ? OR EXISTS (SELECT 1 FROM product_options po JOIN option_values ov ON ov.option_id=po.id WHERE po.product_id=p.id AND LOWER(COALESCE(json_extract(ov.value_i18n_json,'$.'||?),'')) LIKE ?))";binds.push(locale,pattern,locale,pattern,pattern,locale,pattern,locale,pattern);}
       query+=" ORDER BY "+sort+" LIMIT ? OFFSET ?";binds.push(limit,offset);
       const result=await env.DB.prepare(query).bind(...binds).all();
       return json({items:(result.results||[]).map(row=>mapProduct(row,row.image_url?[row.image_url]:[],[]))});
@@ -575,8 +577,8 @@ async function handleShopRequest(request, env) {
       const admin = await getAdmin(request,env);
       if (!admin) return json({error:"unauthorized"},401);
       if (request.method === "GET") {
-        const result = await env.DB.prepare("SELECT h.section_key,h.title_i18n_json,h.sort_order,h.is_active,s.settings_json FROM homepage_sections h LEFT JOIN homepage_section_settings s ON s.section_key=h.section_key ORDER BY h.sort_order,h.section_key").all();
-        return json({items:(result.results||[]).map(row=>({...row,...parseJsonObject(row.settings_json)}))});
+        const result = await env.DB.prepare("SELECT h.section_key,h.title_i18n_json,h.sort_order,h.is_active,s.settings_json,(SELECT value FROM shop_settings WHERE key='homepage_footer' LIMIT 1) AS footer_json FROM homepage_sections h LEFT JOIN homepage_section_settings s ON s.section_key=h.section_key ORDER BY h.sort_order,h.section_key").all();
+        return json({items:(result.results||[]).map(row=>({...row,...parseJsonObject(row.settings_json)})),footer:parseJsonObject(result.results?.[0]?.footer_json)});
       }
       if (request.method !== "PUT") return json({error:"method_not_allowed"},405);
       const body = await request.json().catch(()=>({}));
@@ -588,7 +590,12 @@ async function handleShopRequest(request, env) {
         env.DB.prepare("UPDATE homepage_sections SET title_i18n_json=?,sort_order=?,is_active=?,updated_at=CURRENT_TIMESTAMP WHERE section_key=?").bind(JSON.stringify(normalizeI18n(section.title_i18n_json)),index+1,section.is_active?1:0,section.section_key),
         env.DB.prepare("INSERT INTO homepage_section_settings (section_key,settings_json,updated_at) VALUES (?,?,CURRENT_TIMESTAMP) ON CONFLICT(section_key) DO UPDATE SET settings_json=excluded.settings_json,updated_at=CURRENT_TIMESTAMP").bind(section.section_key,JSON.stringify({image_url:section.section_key==="hero"&&/^https:\/\//i.test(String(section.image_url||""))?String(section.image_url).slice(0,1000):undefined,product_ids:Array.isArray(section.product_ids)?[...new Set(section.product_ids.map(String))].slice(0,100):[]}))
       ]);
+      const footer=body.footer&&typeof body.footer==="object"?body.footer:{};
+      const footerCopy=normalizeI18n(footer.copy_i18n_json||{});
+      const footerLinks=normalizeI18n(footer.links_i18n_json||{});
+      statements.push(env.DB.prepare("INSERT INTO shop_settings (key,value,updated_at) VALUES ('homepage_footer',?,CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=CURRENT_TIMESTAMP").bind(JSON.stringify({copy_i18n_json:footerCopy,links_i18n_json:footerLinks})));
       await env.DB.batch(statements);
+      if(typeof caches!=="undefined"&&caches.default){for(const code of SUPPORTED_LOCALES){await caches.default.delete(new Request(new URL("/api/home-layout?locale="+code,url.origin).toString()));}}
       return json({ok:true});
     }
 
