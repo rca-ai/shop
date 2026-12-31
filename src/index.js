@@ -174,7 +174,7 @@ async function handleShopRequest(request, env) {
         const derivedSupplierPrice=extractKoreanShippingPrice(koreanSummary);
         const effectiveSalePrice=row.sale_price_cny??(derivedSupplierPrice===null?null:derivedSupplierPrice*2);
         const effectivePrice=row.show_discount_price&&row.discount_price_cny!==null?row.discount_price_cny:(row.show_sale_price?effectiveSalePrice:null);
-        return {...row,supplier_price_cny:row.supplier_price_cny??derivedSupplierPrice,sale_price_cny:effectiveSalePrice,price_cny:effectivePrice,name:parseI18n(row.name_i18n_json,locale),summary:parseI18n(row.summary_i18n_json,locale),description_html:parseI18n(row.description_i18n_json,locale)||row.description_html||"",category_name:parseI18n(row.category_name_i18n_json,locale),image_url:images[0]||null,images,options};
+        return {...row,supplier_price_cny:row.supplier_price_cny??derivedSupplierPrice,sale_price_cny:effectiveSalePrice,price_cny:effectivePrice,name:parseI18nExactLocale(row.name_i18n_json,locale)||row.slug,summary:parseI18nExactLocale(row.summary_i18n_json,locale),description_html:parseI18nExactLocale(row.description_i18n_json,locale)||(locale==="ko"?row.description_html||"":""),category_name:parseI18n(row.category_name_i18n_json,locale),image_url:images[0]||null,images,options};
       };
       if (productId) {
         const row=await env.DB.prepare(baseSelect+" AND p.id=? LIMIT 1").bind(productId).first();
@@ -185,8 +185,8 @@ async function handleShopRequest(request, env) {
         ]);
         const grouped=new Map();
         for(const option of optionRows.results||[]){
-          if(!grouped.has(option.id))grouped.set(option.id,{name:parseI18n(option.name_i18n_json,locale),required:!!option.required,values:[]});
-          if(option.value_i18n_json!==null)grouped.get(option.id).values.push({value:parseI18n(option.value_i18n_json,locale),price_delta_cny:Number(option.price_delta_cny||0)});
+          if(!grouped.has(option.id))grouped.set(option.id,{name:parseI18nExactLocale(option.name_i18n_json,locale),required:!!option.required,values:[]});
+          if(option.value_i18n_json!==null)grouped.get(option.id).values.push({value:parseI18nExactLocale(option.value_i18n_json,locale),price_delta_cny:Number(option.price_delta_cny||0)});
         }
         const images=(imageRows.results||[]).map(item=>item.image_url).filter(Boolean);
         return json({items:[mapProduct(row,images,[...grouped.values()])]});
@@ -956,6 +956,10 @@ function normalizeDescriptionI18n(value, fallback=""){
   const output=Object.fromEntries(SUPPORTED_LOCALES.map(locale=>[locale,sanitizeRichHtml(source[locale]||"")]));
   if(!output.ko)output.ko=sanitizeRichHtml(fallback);
   return output;
+}
+
+function parseI18nExactLocale(value, locale) {
+  try { const parsed = JSON.parse(value || "{}"); return typeof parsed[locale] === "string" ? parsed[locale] : ""; } catch { return ""; }
 }
 
 function parseI18n(value, locale) {
