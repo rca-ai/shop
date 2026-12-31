@@ -48,7 +48,7 @@ $("login").addEventListener("submit",async event=>{
    const memberData=await readJson(memberResponse);
    if(memberResponse.ok){
      const next=new URLSearchParams(location.search).get("next");
-     location.replace(next==="checkout"?"/checkout.html":"/");
+     location.replace(next==="checkout"?"/checkout.html":"/account.html?locale="+encodeURIComponent(new URLSearchParams(location.search).get("locale")||"ko"));
      return;
    }
    if(email==="guidrthai@gmail.com" && adminData.detail){
