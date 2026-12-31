@@ -259,20 +259,57 @@ async function handleShopRequest(request, env) {
       const admin=await getAdmin(request,env);
       if(!admin)return json({error:"unauthorized"},401);
       const body=await request.json().catch(()=>({}));
-      const text=String(body.text||"").slice(0,5000);
+      const text=String(body.text||"").trim().slice(0,5000);
       const target=String(body.target||"");
-      if(!text||!SUPPORTED_LOCALES.includes(target)||target===String(body.source||"ko"))return json({error:"invalid_translation_request"},400);
       const source=SUPPORTED_LOCALES.includes(body.source)?body.source:"ko";
-      const endpoint=new URL("https://translate.googleapis.com/translate_a/single");
-      endpoint.searchParams.set("client","gtx");endpoint.searchParams.set("sl",source);endpoint.searchParams.set("tl",target);endpoint.searchParams.set("dt","t");endpoint.searchParams.set("q",text);
-      let response;
-      try { response=await fetch(endpoint,{headers:{"user-agent":"Mozilla/5.0"}}); }
-      catch { return json({error:"translation_unavailable"},502); }
-      if(!response.ok)return json({error:"translation_unavailable",upstream_status:response.status},502);
-      const result=await response.json().catch(()=>null);
-      const translated=Array.isArray(result?.[0])?result[0].map(segment=>segment?.[0]||"").join(""):"";
-      if(!translated)return json({error:"translation_unavailable",upstream_status:response.status},502);
-      return json({translated,target,source});
+      if(!text||!SUPPORTED_LOCALES.includes(target)||target===source)return json({error:"invalid_translation_request"},400);
+
+      // Google Translate's unofficial endpoint can intermittently reject requests
+      // from edge runtimes. Try both public hosts before using MyMemory as fallback.
+      const googleHosts=["translate.googleapis.com","translate.google.com"];
+      let googleStatus=null,googleError="";
+      for(const host of googleHosts){
+        try{
+          const endpoint=new URL("https://"+host+"/translate_a/single");
+          endpoint.searchParams.set("client","gtx");endpoint.searchParams.set("sl",source);endpoint.searchParams.set("tl",target);endpoint.searchParams.set("dt","t");endpoint.searchParams.set("q",text);
+          const response=await fetch(endpoint,{headers:{"user-agent":"Mozilla/5.0","accept":"application/json"}});
+          googleStatus=response.status;
+          if(!response.ok){googleError="Google Translate HTTP "+response.status;continue;}
+          const result=await response.json().catch(()=>null);
+          const translated=Array.isArray(result?.[0])?result[0].map(segment=>segment?.[0]||"").join("").trim():"";
+          if(translated)return json({translated,target,source,provider:"google"});
+          googleError="Google Translate returned an empty result";
+        }catch(error){googleError=String(error?.message||error||"Google Translate request failed");}
+      }
+
+      // MyMemory accepts shorter requests; split long descriptions into safe chunks.
+      try{
+        const chunks=[];let remaining=text;
+        while(remaining.length>450){
+          let cut=remaining.lastIndexOf(" ",450);
+          if(cut<180)cut=450;
+          chunks.push(remaining.slice(0,cut));
+          remaining=remaining.slice(cut);
+        }
+        if(remaining)chunks.push(remaining);
+        const translatedParts=[];
+        for(const chunk of chunks){
+          const endpoint=new URL("https://api.mymemory.translated.net/get");
+          endpoint.searchParams.set("q",chunk);endpoint.searchParams.set("langpair",source+"|"+target);
+          const response=await fetch(endpoint,{headers:{"user-agent":"Mozilla/5.0","accept":"application/json"}});
+          if(!response.ok)throw new Error("MyMemory HTTP "+response.status);
+          const result=await response.json().catch(()=>null);
+          const translated=String(result?.responseData?.translatedText||"").trim();
+          if(Number(result?.responseStatus||0)!==200||!translated||/^MYMEMORY WARNING/i.test(translated))throw new Error(String(result?.responseDetails||"MyMemory returned an empty result"));
+          translatedParts.push(translated);
+        }
+        const translated=translatedParts.join("").trim();
+        if(translated)return json({translated,target,source,provider:"mymemory"});
+      }catch(error){
+        console.warn("Translation providers unavailable",{googleStatus,googleError,mymemoryError:String(error?.message||error)});
+        return json({error:"translation_unavailable",message:"Automatic translation providers are temporarily unavailable. Please retry later.",google_status:googleStatus,google_error:googleError,fallback_error:String(error?.message||error)},502);
+      }
+      return json({error:"translation_unavailable",message:"Automatic translation providers returned no translation.",google_status:googleStatus,google_error:googleError},502);
     }
 
     if (path === "/api/admin/yupoo/import" && request.method === "POST") {
