@@ -6,6 +6,12 @@ function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: JSON_HEADERS });
 }
 
+function withD1ReadMetric(response, result) {
+  const rowsRead = result?.meta?.rows_read;
+  if (Number.isFinite(Number(rowsRead))) response.headers.set("x-shop-d1-rows-read", String(rowsRead));
+  return response;
+}
+
 function corsHeaders(request, env) {
   const origin = request.headers.get("Origin") || "";
   const allowed = env.SHOP_ORIGIN || new URL(request.url).origin;
@@ -124,12 +130,12 @@ async function handleShopRequest(request, env) {
     if (path === "/api/categories" && request.method === "GET") {
       const locale = SUPPORTED_LOCALES.includes(url.searchParams.get("locale")) ? url.searchParams.get("locale") : "ko";
       const result = await env.DB.prepare("SELECT id, parent_id, name_i18n_json, slug FROM categories WHERE is_active=1 ORDER BY sort_order, slug").all();
-      return json({ items: (result.results || []).map(row => ({...row, name: parseI18n(row.name_i18n_json, locale)})) });
+      return withD1ReadMetric(json({ items: (result.results || []).map(row => ({...row, name: parseI18n(row.name_i18n_json, locale)})) }), result);
     }
 
     if (path === "/api/home-layout" && request.method === "GET") {
       const locale = SUPPORTED_LOCALES.includes(url.searchParams.get("locale")) ? url.searchParams.get("locale") : "ko";
-      try{const result = await env.DB.prepare("SELECT h.section_key,h.title_i18n_json,h.sort_order,s.settings_json,(SELECT value FROM shop_settings WHERE key='homepage_footer' LIMIT 1) AS footer_json FROM homepage_sections h LEFT JOIN homepage_section_settings s ON s.section_key=h.section_key WHERE h.is_active=1 ORDER BY h.sort_order,h.section_key").all();return json({items:(result.results||[]).map(row=>({key:row.section_key,title:parseI18n(row.title_i18n_json,locale),sort_order:row.sort_order,...parseJsonObject(row.settings_json)})),footer:parseJsonObject(result.results?.[0]?.footer_json)});}
+      try{const result = await env.DB.prepare("SELECT h.section_key,h.title_i18n_json,h.sort_order,s.settings_json,(SELECT value FROM shop_settings WHERE key='homepage_footer' LIMIT 1) AS footer_json FROM homepage_sections h LEFT JOIN homepage_section_settings s ON s.section_key=h.section_key WHERE h.is_active=1 ORDER BY h.sort_order,h.section_key").all();return withD1ReadMetric(json({items:(result.results||[]).map(row=>({key:row.section_key,title:parseI18n(row.title_i18n_json,locale),sort_order:row.sort_order,...parseJsonObject(row.settings_json)})),footer:parseJsonObject(result.results?.[0]?.footer_json)}),result);}
       catch(error){if(!String(error?.message||error).includes("homepage_section_settings"))throw error;const result=await env.DB.prepare("SELECT section_key,title_i18n_json,sort_order FROM homepage_sections WHERE is_active=1 ORDER BY sort_order,section_key").all();return json({items:(result.results||[]).map(row=>({key:row.section_key,title:parseI18n(row.title_i18n_json,locale),sort_order:row.sort_order}))});}
     }
 
@@ -192,7 +198,7 @@ async function handleShopRequest(request, env) {
       if(search){const pattern="%"+search.toLowerCase()+"%";query+=" AND (LOWER(COALESCE(NULLIF(json_extract(p.name_i18n_json,'$.'||?),''),json_extract(p.name_i18n_json,'$.en'),json_extract(p.name_i18n_json,'$.ko'),'')) LIKE ? OR LOWER(COALESCE(NULLIF(json_extract(p.summary_i18n_json,'$.'||?),''),json_extract(p.summary_i18n_json,'$.en'),json_extract(p.summary_i18n_json,'$.ko'),'')) LIKE ? OR LOWER(COALESCE(NULLIF(json_extract(p.description_i18n_json,'$.'||?),''),json_extract(p.description_i18n_json,'$.en'),json_extract(p.description_i18n_json,'$.ko'),p.description_html,'')) LIKE ? OR LOWER(p.slug) LIKE ? OR LOWER(COALESCE(NULLIF(json_extract(c.name_i18n_json,'$.'||?),''),json_extract(c.name_i18n_json,'$.en'),json_extract(c.name_i18n_json,'$.ko'),'')) LIKE ? OR EXISTS (SELECT 1 FROM product_options po JOIN option_values ov ON ov.option_id=po.id WHERE po.product_id=p.id AND LOWER(COALESCE(NULLIF(json_extract(ov.value_i18n_json,'$.'||?),''),json_extract(ov.value_i18n_json,'$.en'),json_extract(ov.value_i18n_json,'$.ko'),'')) LIKE ?))";binds.push(locale,pattern,locale,pattern,locale,pattern,pattern,locale,pattern,locale,pattern);}
       query+=" ORDER BY "+sort+" LIMIT ? OFFSET ?";binds.push(limit,offset);
       const result=await env.DB.prepare(query).bind(...binds).all();
-      return json({items:(result.results||[]).map(row=>mapProduct(row,row.image_url?[row.image_url]:[],[]))});
+      return withD1ReadMetric(json({items:(result.results||[]).map(row=>mapProduct(row,row.image_url?[row.image_url]:[],[]))}),result);
     }
     if (path === "/api/yupoo/image" && request.method === "GET") {
       const source = url.searchParams.get("url") || "";
@@ -523,7 +529,7 @@ async function handleShopRequest(request, env) {
           return json({product,images:images.results||[],options:optionRows.map(option=>({...option,values:(values.results||[]).filter(value=>value.option_id===option.id)}))});
         }
         const result = await env.DB.prepare("WITH ranked_images AS (SELECT product_id,image_url,COUNT(*) OVER (PARTITION BY product_id) AS image_count,ROW_NUMBER() OVER (PARTITION BY product_id ORDER BY is_primary DESC,sort_order ASC) AS rn FROM product_images), option_values_json AS (SELECT option_id,json_group_array(json_object('value_i18n_json',value_i18n_json)) AS values_json FROM option_values GROUP BY option_id), product_options_json AS (SELECT o.product_id,json_group_array(json_object('name_i18n_json',o.name_i18n_json,'values',json(COALESCE(v.values_json,'[]')))) AS options_json FROM product_options o LEFT JOIN option_values_json v ON v.option_id=o.id GROUP BY o.product_id) SELECT p.id,p.slug,p.name_i18n_json,p.summary_i18n_json,p.description_html,p.description_i18n_json,p.category_id,p.supplier_price_cny,p.sale_price_cny,p.discount_price_cny,p.is_active,p.is_featured,p.created_at,c.name_i18n_json AS category_name_i18n_json,ri.image_url,COALESCE(ri.image_count,0) AS image_count,po.options_json FROM products p LEFT JOIN categories c ON c.id=p.category_id LEFT JOIN ranked_images ri ON ri.product_id=p.id AND ri.rn=1 LEFT JOIN product_options_json po ON po.product_id=p.id ORDER BY p.created_at DESC,p.slug").all();
-        return json({items:(result.results||[]).map(row=>({...row,name:parseI18n(row.name_i18n_json,locale),summary:parseI18n(row.summary_i18n_json,locale),summary_ko:parseI18n(row.summary_i18n_json,"ko"),description:parseI18n(row.description_i18n_json,locale)||row.description_html||"",category:parseI18n(row.category_name_i18n_json,locale),options:safeJsonArray(row.options_json).map(option=>({name:parseI18n(option.name_i18n_json,locale),values:(Array.isArray(option.values)?option.values:safeJsonArray(option.values)).map(value=>parseI18n(value.value_i18n_json,locale))}))}))});
+        return withD1ReadMetric(json({items:(result.results||[]).map(row=>({...row,name:parseI18n(row.name_i18n_json,locale),summary:parseI18n(row.summary_i18n_json,locale),summary_ko:parseI18n(row.summary_i18n_json,"ko"),description:parseI18n(row.description_i18n_json,locale)||row.description_html||"",category:parseI18n(row.category_name_i18n_json,locale),options:safeJsonArray(row.options_json).map(option=>({name:parseI18n(option.name_i18n_json,locale),values:(Array.isArray(option.values)?option.values:safeJsonArray(option.values)).map(value=>parseI18n(value.value_i18n_json,locale))}))}))}),result);
     }
       if (request.method === "DELETE") {
         const id = url.searchParams.get("id");
