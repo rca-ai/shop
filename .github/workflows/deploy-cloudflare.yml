@@ -22,12 +22,6 @@ jobs:
         with:
           node-version: 22
 
-      - name: Apply additive D1 read-optimization indexes
-        run: npx --yes wrangler@4 d1 execute shop-db --remote --file migrations/0012_read_optimization_indexes.sql
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: bbeaa2dec24ea5c9a20fd1d6c401977a
-
       - name: Deploy Worker and static assets
         run: npx --yes wrangler@4 deploy
         env:
