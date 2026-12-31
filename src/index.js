@@ -414,7 +414,7 @@ async function handleShopRequest(request, env) {
         const hash=await hashPassword(next);await env.DB.prepare("UPDATE users SET password_hash=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND role='customer'").bind(hash,customer.id).run();return json({ok:true});
       }
       if (path === "/api/customer/orders" && request.method === "GET") {
-        const result=await env.DB.prepare("SELECT id,order_number,status,payment_status,total_cny,total_display_amount,display_currency,created_at FROM orders WHERE user_id=? ORDER BY created_at DESC LIMIT 50").bind(customer.id).all();
+        const result=await env.DB.prepare("SELECT o.id,o.order_number,o.status,o.payment_status,o.total_cny,o.total_display_amount,o.display_currency,o.created_at,sh.carrier_name,sh.tracking_number,sh.tracking_url,sh.status AS shipping_status FROM orders o LEFT JOIN shipping sh ON sh.order_id=o.id WHERE o.user_id=? OR lower(o.guest_email)=lower(?) ORDER BY o.created_at DESC LIMIT 50").bind(customer.id,customer.email).all();
         const orders=result.results||[];if(!orders.length)return json({items:[]});
         const ids=orders.map(o=>o.id),placeholders=ids.map(()=>"?").join(",");
         const itemRows=await env.DB.prepare("SELECT order_id,product_name_snapshot,option_snapshot_json,unit_price_cny,quantity,line_total_cny,image_url_snapshot FROM order_items WHERE order_id IN ("+placeholders+") ORDER BY rowid").bind(...ids).all();
