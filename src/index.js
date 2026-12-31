@@ -1018,7 +1018,7 @@ async function getAdmin(request,env){
 
 function adminPermissionForPath(path){
   if(path==="/api/admin/overview")return "dashboard";
-  if(path.startsWith("/api/admin/products")||path.startsWith("/api/admin/yupoo")||path==="/api/admin/translate")return "products";
+  if(path.startsWith("/api/admin/products")||path.startsWith("/api/admin/yupoo")||path==="/api/admin/translate"||path.startsWith("/api/admin/localization"))return "products";
   if(path.startsWith("/api/admin/categories"))return "catalog";
   if(path.startsWith("/api/admin/home-layout"))return "homepage";
   if(path.startsWith("/api/admin/members"))return "members";
