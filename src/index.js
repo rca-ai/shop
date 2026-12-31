@@ -874,7 +874,20 @@ async function handleShopRequest(request, env) {
       const orderNumber="SHOP-"+new Date().toISOString().slice(0,10).replaceAll("-","")+"-"+crypto.randomUUID().slice(0,8).toUpperCase();
       const customerSnapshot={name,email,phone,postal_code:postalCode,country,address,additional};
       const sessionCustomer=await getCustomer(request,env);
-      const statements=[env.DB.prepare("INSERT INTO orders (id,order_number,user_id,guest_email,locale,display_currency,base_currency,exchange_rate,subtotal_cny,shipping_fee_cny,total_cny,total_display_amount,status,payment_status,payment_method_id,customer_snapshot_json) VALUES (?,?,?,?,?,'CNY',?, ?,?,?,?,?,'pending_payment','unpaid',?,?)").bind(orderId,orderNumber,sessionCustomer?.id||null,sessionCustomer?null:email,locale,displayCurrency,rates[displayCurrency],subtotal,0,subtotal,subtotal*rates[displayCurrency],paymentMethodId||null,JSON.stringify(customerSnapshot))];
+      let referralAgentId=null,referralCode=null,referralDiscount=0,referralCommission=0,referralDiscountCny=0;
+      const enteredCode=String(body.referral_code||"").trim().toUpperCase();
+      if(enteredCode){
+        const match=await env.DB.prepare("SELECT rc.agent_user_id,rc.code FROM referral_codes rc JOIN users u ON u.id=rc.agent_user_id WHERE rc.code=? AND rc.is_active=1 AND u.is_referral_agent=1 LIMIT 1").bind(enteredCode).first();
+        if(!match)return json({error:"invalid_referral_code"},400);
+        const setting=await env.DB.prepare("SELECT value FROM shop_settings WHERE key='referral_settings' LIMIT 1").first();
+        const config=parseJsonObject(setting?.value)||{};
+        referralAgentId=match.agent_user_id;referralCode=match.code;
+        referralDiscount=Math.max(0,Math.min(50,Number(config.discount_rate??3)));
+        referralCommission=Math.max(0,Math.min(50,Number(config.commission_rate??5)));
+        referralDiscountCny=Math.round(subtotal*referralDiscount)/100;
+        subtotal=Math.max(0,subtotal-referralDiscountCny);
+      }
+      const statements=[env.DB.prepare("INSERT INTO orders (id,order_number,user_id,guest_email,locale,display_currency,base_currency,exchange_rate,subtotal_cny,shipping_fee_cny,total_cny,total_display_amount,status,payment_status,payment_method_id,customer_snapshot_json,referral_code,referral_agent_user_id,referral_discount_rate,referral_commission_rate,referral_discount_cny,referral_commission_cny) VALUES (?,?,?,?,?,'CNY',?, ?,?,?,?,?,'pending_payment','unpaid',?,?,?,?,?,?,?,?)").bind(orderId,orderNumber,sessionCustomer?.id||null,sessionCustomer?null:email,locale,displayCurrency,rates[displayCurrency],subtotal+referralDiscountCny,0,subtotal,subtotal*rates[displayCurrency],paymentMethodId||null,JSON.stringify(customerSnapshot),referralCode,referralAgentId,referralDiscount,referralCommission,referralDiscountCny,referralAgentId?Math.round(subtotal*referralCommission)/100:0)];
       for(const line of orderLines)statements.push(env.DB.prepare("INSERT INTO order_items (id,order_id,product_id,product_name_snapshot,option_snapshot_json,unit_price_cny,quantity,line_total_cny,image_url_snapshot) VALUES (?,?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(),orderId,line.product_id,line.name,JSON.stringify(line.options),line.unit_price,line.quantity,line.line_total,line.image_url));
       await env.DB.batch(statements);
       return json({ok:true,order_id:orderId,order_number:orderNumber,total_cny:subtotal,total_display_amount:subtotal*rates[displayCurrency],display_currency:displayCurrency,payment_status:"unpaid"},201);
