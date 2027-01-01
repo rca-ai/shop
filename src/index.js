@@ -270,7 +270,8 @@ async function handleShopRequest(request, env) {
       const isGood=(value,sourceText)=>{
         const s=String(value||"").replace(/\s+/g," ").trim();
         if(!s||s.length<Math.min(3,String(sourceText||"").length*.12))return false;
-        const compact=s.replace(/[^\\p{L}\\p{N}]/gu,"");if(/([\\p{L}\\p{N}]{8,60})\\1{2,}/u.test(compact))return false;\n        const letters=(s.match(/[\p{L}]/gu)||[]).length;
+        const compact=s.replace(/[^\p{L}\p{N}]/gu,"");if(/([\p{L}\p{N}]{8,60})\1{2,}/u.test(compact))return false;
+        const letters=(s.match(/[\p{L}]/gu)||[]).length;
         if(target==="th"&&letters>18&&(s.match(/[\u0E00-\u0E7F]/g)||[]).length<Math.max(3,letters*.12))return false;
         if(target==="zh"&&letters>12&&(s.match(/[\u3400-\u9FFF]/g)||[]).length<Math.max(2,letters*.12))return false;
         if(target==="vi"&&/[\uAC00-\uD7AF]/.test(s))return false;
