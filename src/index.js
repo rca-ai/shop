@@ -267,9 +267,9 @@ async function handleShopRequest(request, env) {
       if(!input||!SUPPORTED_LOCALES.includes(target)||target===source||!allowed.includes(requested))return json({error:"invalid_translation_request"},400);
       const aiNames={ko:"korean",en:"english",th:"thai",vi:"vietnamese",zh:"chinese"};
       const deeplCodes={ko:"KO",en:"EN",th:"TH",vi:"VI",zh:"ZH"};
-      const isGood=(value)=>{
+      const isGood=(value,sourceText)=>{
         const s=String(value||"").replace(/\s+/g," ").trim();
-        if(!s||s.length<Math.min(3,input.length*.12))return false;
+        if(!s||s.length<Math.min(3,String(sourceText||"").length*.12))return false;
         for(let size=10;size<=Math.min(64,Math.floor(s.length/3));size+=2){
           const step=Math.max(1,Math.floor(size/3));
           for(let i=0;i+size*3<=s.length;i+=step){const part=s.slice(i,i+size);if(!/[\p{L}]{5}/u.test(part))continue;if(s.slice(i+size,i+size*2)===part&&s.slice(i+size*2,i+size*3)===part)return false;}
@@ -307,7 +307,7 @@ async function handleShopRequest(request, env) {
               const response=await fetch("https://translate.argosopentech.com/translate",{method:"POST",headers:{"content-type":"application/json","accept":"application/json"},body:JSON.stringify({q:chunk,source,target,format:"text"})});if(!response.ok)throw Error("LibreTranslate HTTP "+response.status);const result=await response.json().catch(()=>null);translated=String(result?.translatedText||"").trim();
             }
             if(!translated)throw Error(provider+" returned an empty result");
-            if(!isGood(translated))throw Error(provider+" translation quality check failed (repetition or wrong target script)");
+            if(!isGood(translated,chunk))throw Error(provider+" translation quality check failed (repetition or wrong target script)");
             translatedParts.push(translated);
           }
           return json({translated:translatedParts.join(" ").trim(),target,source,provider});
