@@ -268,16 +268,16 @@ async function handleShopRequest(request, env) {
       const aiNames={ko:"korean",en:"english",th:"thai",vi:"vietnamese",zh:"chinese"};
       const deeplCodes={ko:"KO",en:"EN",th:"TH",vi:"VI",zh:"ZH"};
       const isGood=(value)=>{
-        const s=String(value||"").replace(/\\s+/g," ").trim();
+        const s=String(value||"").replace(/\s+/g," ").trim();
         if(!s||s.length<Math.min(3,input.length*.12))return false;
         for(let size=10;size<=Math.min(64,Math.floor(s.length/3));size+=2){
           const step=Math.max(1,Math.floor(size/3));
-          for(let i=0;i+size*3<=s.length;i+=step){const part=s.slice(i,i+size);if(!/[\\p{L}]{5}/u.test(part))continue;if(s.slice(i+size,i+size*2)===part&&s.slice(i+size*2,i+size*3)===part)return false;}
+          for(let i=0;i+size*3<=s.length;i+=step){const part=s.slice(i,i+size);if(!/[\p{L}]{5}/u.test(part))continue;if(s.slice(i+size,i+size*2)===part&&s.slice(i+size*2,i+size*3)===part)return false;}
         }
-        const letters=(s.match(/[\\p{L}]/gu)||[]).length;
-        if(target==="th"&&letters>18&&(s.match(/[\\u0E00-\\u0E7F]/g)||[]).length<Math.max(3,letters*.12))return false;
-        if(target==="zh"&&letters>12&&(s.match(/[\\u3400-\\u9FFF]/g)||[]).length<Math.max(2,letters*.12))return false;
-        if(target==="vi"&&/[\\uAC00-\\uD7AF]/.test(s))return false;
+        const letters=(s.match(/[\p{L}]/gu)||[]).length;
+        if(target==="th"&&letters>18&&(s.match(/[\u0E00-\u0E7F]/g)||[]).length<Math.max(3,letters*.12))return false;
+        if(target==="zh"&&letters>12&&(s.match(/[\u3400-\u9FFF]/g)||[]).length<Math.max(2,letters*.12))return false;
+        if(target==="vi"&&/[\uAC00-\uD7AF]/.test(s))return false;
         return true;
       };
       const chunks=[];let remaining=input;
