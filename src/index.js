@@ -274,7 +274,7 @@ async function handleShopRequest(request, env) {
         const letters=(s.match(/[\p{L}]/gu)||[]).length;
         if(target==="th"&&letters>18&&(s.match(/[\u0E00-\u0E7F]/g)||[]).length<Math.max(3,letters*.12))return false;
         if(target==="zh"&&letters>12&&(s.match(/[\u3400-\u9FFF]/g)||[]).length<Math.max(2,letters*.12))return false;
-        if(target==="vi"&&/[\uAC00-\uD7AF]/.test(s))return false;
+        if(target==="vi"&&(s.match(/[\uAC00-\uD7AF]/g)||[]).length>Math.max(3,letters*.15))return false;
         return true;
       };
       const chunks=[];let remaining=input;
