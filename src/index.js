@@ -259,121 +259,61 @@ async function handleShopRequest(request, env) {
       const admin=await getAdmin(request,env);
       if(!admin)return json({error:"unauthorized"},401);
       const body=await request.json().catch(()=>({}));
-      const text=String(body.text||"").trim().slice(0,5000);
-      const target=String(body.target||"");
       const source=SUPPORTED_LOCALES.includes(body.source)?body.source:"ko";
-      if(!text||!SUPPORTED_LOCALES.includes(target)||target===source)return json({error:"invalid_translation_request"},400);
-
-      const chunks=[];let remaining=text;
-      while(remaining.length>450){
-        let cut=remaining.lastIndexOf(" ",450);
-        if(cut<180)cut=450;
-        chunks.push(remaining.slice(0,cut));
-        remaining=remaining.slice(cut);
-      }
+      const target=String(body.target||"");
+      const input=String(body.text||"").trim().slice(0,5000);
+      const requested=String(body.provider||"auto").toLowerCase();
+      const allowed=["auto","cloudflare","google","deepl","mymemory","libretranslate"];
+      if(!input||!SUPPORTED_LOCALES.includes(target)||target===source||!allowed.includes(requested))return json({error:"invalid_translation_request"},400);
+      const aiNames={ko:"korean",en:"english",th:"thai",vi:"vietnamese",zh:"chinese"};
+      const deeplCodes={ko:"KO",en:"EN",th:"TH",vi:"VI",zh:"ZH"};
+      const isGood=(value,sourceText)=>{
+        const s=String(value||"").replace(/\s+/g," ").trim();
+        if(!s||s.length<Math.min(3,String(sourceText||"").length*.12))return false;
+        for(let size=10;size<=Math.min(64,Math.floor(s.length/3));size+=2){
+          const step=Math.max(1,Math.floor(size/3));
+          for(let i=0;i+size*3<=s.length;i+=step){const part=s.slice(i,i+size);if(!/[\p{L}]{5}/u.test(part))continue;if(s.slice(i+size,i+size*2)===part&&s.slice(i+size*2,i+size*3)===part)return false;}
+        }
+        const letters=(s.match(/[\p{L}]/gu)||[]).length;
+        if(target==="th"&&letters>18&&(s.match(/[\u0E00-\u0E7F]/g)||[]).length<Math.max(3,letters*.12))return false;
+        if(target==="zh"&&letters>12&&(s.match(/[\u3400-\u9FFF]/g)||[]).length<Math.max(2,letters*.12))return false;
+        if(target==="vi"&&/[\uAC00-\uD7AF]/.test(s))return false;
+        return true;
+      };
+      const chunks=[];let remaining=input;
+      while(remaining.length>450){let cut=remaining.lastIndexOf(" ",450);if(cut<180)cut=450;chunks.push(remaining.slice(0,cut));remaining=remaining.slice(cut);}
       if(remaining)chunks.push(remaining);
-
-      // Prefer Cloudflare Workers AI to avoid public translation APIs' shared quotas.
-      if(env.AI&&typeof env.AI.run==="function"){
+      const providerErrors={};const order=requested==="auto"?["cloudflare","google","deepl","mymemory","libretranslate"]:[requested,...["cloudflare","google","deepl","mymemory","libretranslate"].filter(x=>x!==requested)];
+      for(const provider of order){
+        if(provider==="deepl"&&!env.DEEPL_AUTH_KEY){providerErrors.deepl="DEEPL_AUTH_KEY not configured";continue;}
+        if(provider==="cloudflare"&&(!env.AI||typeof env.AI.run!=="function")){providerErrors.cloudflare="Workers AI binding unavailable";continue;}
         try{
           const translatedParts=[];
           for(const chunk of chunks){
-            let translated="",lastError="";
-            for(let attempt=0;attempt<3;attempt++){
-              try{
-                const aiLanguage={ko:"korean",en:"english",th:"thai",vi:"vietnamese",zh:"chinese"};
-                const result=await env.AI.run("@cf/meta/m2m100-1.2b",{
-                  text:chunk,
-                  source_lang:aiLanguage[source]||source,
-                  target_lang:aiLanguage[target]||target
-                });
-                translated=String(result?.translated_text||result?.translation||"").trim();
-                if(!translated)throw new Error("Workers AI returned an empty translation");
-                break;
-              }catch(error){
-                lastError=String(error?.message||error);
-                if(attempt<2)await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)));
-              }
+            let translated="";
+            if(provider==="cloudflare"){
+              let last="";
+              for(let attempt=0;attempt<2;attempt++){try{const result=await env.AI.run("@cf/meta/m2m100-1.2b",{text:chunk,source_lang:aiNames[source]||source,target_lang:aiNames[target]||target});translated=String(result?.translated_text||result?.translation||"").trim();if(!translated)throw Error("Workers AI empty response");break;}catch(e){last=String(e?.message||e);if(attempt===0)await new Promise(resolve=>setTimeout(resolve,700));}}
+              if(!translated)throw Error(last||"Workers AI unavailable");
+            }else if(provider==="google"){
+              const endpoint=new URL("https://translate.googleapis.com/translate_a/single");endpoint.searchParams.set("client","gtx");endpoint.searchParams.set("sl",source);endpoint.searchParams.set("tl",target);endpoint.searchParams.set("dt","t");endpoint.searchParams.set("q",chunk);
+              const response=await fetch(endpoint,{headers:{"user-agent":"Mozilla/5.0","accept":"application/json"}});if(!response.ok)throw Error("Google Translate HTTP "+response.status);const result=await response.json().catch(()=>null);translated=Array.isArray(result?.[0])?result[0].map(segment=>segment?.[0]||"").join("").trim():"";
+            }else if(provider==="deepl"){
+              const response=await fetch(String(env.DEEPL_API_URL||"https://api-free.deepl.com").replace(/\/$/,"")+"/v2/translate",{method:"POST",headers:{"authorization":"DeepL-Auth-Key "+env.DEEPL_AUTH_KEY,"content-type":"application/json"},body:JSON.stringify({text:[chunk],source_lang:deeplCodes[source],target_lang:deeplCodes[target]})});if(!response.ok)throw Error("DeepL HTTP "+response.status);const result=await response.json().catch(()=>null);translated=String(result?.translations?.[0]?.text||"").trim();
+            }else if(provider==="mymemory"){
+              const endpoint=new URL("https://api.mymemory.translated.net/get");endpoint.searchParams.set("q",chunk);endpoint.searchParams.set("langpair",source+"|"+target);
+              const response=await fetch(endpoint,{headers:{"user-agent":"Mozilla/5.0","accept":"application/json"}});if(!response.ok)throw Error("MyMemory HTTP "+response.status);const result=await response.json().catch(()=>null);translated=String(result?.responseData?.translatedText||"").trim();if(Number(result?.responseStatus||0)!==200||/^MYMEMORY WARNING/i.test(translated))throw Error(String(result?.responseDetails||"MyMemory returned empty result"));
+            }else if(provider==="libretranslate"){
+              const response=await fetch("https://translate.argosopentech.com/translate",{method:"POST",headers:{"content-type":"application/json","accept":"application/json"},body:JSON.stringify({q:chunk,source,target,format:"text"})});if(!response.ok)throw Error("LibreTranslate HTTP "+response.status);const result=await response.json().catch(()=>null);translated=String(result?.translatedText||"").trim();
             }
-            if(!translated)throw new Error(lastError||"Workers AI translation unavailable");
+            if(!translated)throw Error(provider+" returned an empty result");
+            if(!isGood(translated,chunk))throw Error(provider+" translation quality check failed (repetition or wrong target script)");
             translatedParts.push(translated);
           }
-          return json({translated:translatedParts.join(" ").trim(),target,source,provider:"cloudflare-workers-ai"});
-        }catch(error){
-          console.warn("Cloudflare Workers AI translation failed; trying external providers",String(error?.message||error));
-        }
+          return json({translated:translatedParts.join(" ").trim(),target,source,provider});
+        }catch(error){providerErrors[provider]=String(error?.message||error);console.warn("Translation provider failed",{provider,target,error:providerErrors[provider]});}
       }
-
-      // Start with MyMemory to avoid Google's frequent edge-runtime HTTP 429s.
-      // If its public quota is exhausted, try a public LibreTranslate instance,
-      // then Google as the final fallback.
-      let myMemoryError="",libreError="",googleError="",googleStatus=null;
-      try{
-        const translatedParts=[];
-        for(const chunk of chunks){
-          let translated="",lastError="";
-          for(let attempt=0;attempt<3;attempt++){
-            try{
-              const endpoint=new URL("https://api.mymemory.translated.net/get");
-              endpoint.searchParams.set("q",chunk);endpoint.searchParams.set("langpair",source+"|"+target);
-              const response=await fetch(endpoint,{headers:{"user-agent":"Mozilla/5.0","accept":"application/json"}});
-              if(response.status===429||response.status>=500){
-                lastError="MyMemory HTTP "+response.status;
-                if(attempt<2)await new Promise(resolve=>setTimeout(resolve,700*(attempt+1)));
-                continue;
-              }
-              if(!response.ok)throw new Error("MyMemory HTTP "+response.status);
-              const result=await response.json().catch(()=>null);
-              const candidate=String(result?.responseData?.translatedText||"").trim();
-              if(Number(result?.responseStatus||0)!==200||!candidate||/^MYMEMORY WARNING/i.test(candidate))throw new Error(String(result?.responseDetails||"MyMemory returned an empty result"));
-              translated=candidate;break;
-            }catch(error){lastError=String(error?.message||error);if(attempt<2)await new Promise(resolve=>setTimeout(resolve,500*(attempt+1)));}
-          }
-          if(!translated)throw new Error(lastError||"MyMemory translation unavailable");
-          translatedParts.push(translated);
-        }
-        return json({translated:translatedParts.join(" ").trim(),target,source,provider:"mymemory"});
-      }catch(error){myMemoryError=String(error?.message||error);}
-
-      try{
-        const translatedParts=[];
-        for(const chunk of chunks){
-          const response=await fetch("https://translate.argosopentech.com/translate",{
-            method:"POST",headers:{"content-type":"application/json","accept":"application/json"},
-            body:JSON.stringify({q:chunk,source,target,format:"text"})
-          });
-          if(!response.ok)throw new Error("LibreTranslate HTTP "+response.status);
-          const result=await response.json().catch(()=>null);
-          const translated=String(result?.translatedText||"").trim();
-          if(!translated)throw new Error("LibreTranslate returned an empty result");
-          translatedParts.push(translated);
-        }
-        return json({translated:translatedParts.join(" ").trim(),target,source,provider:"libretranslate"});
-      }catch(error){libreError=String(error?.message||error);}
-
-      try{
-        const translatedParts=[];
-        for(const chunk of chunks){
-          const endpoint=new URL("https://translate.googleapis.com/translate_a/single");
-          endpoint.searchParams.set("client","gtx");endpoint.searchParams.set("sl",source);endpoint.searchParams.set("tl",target);endpoint.searchParams.set("dt","t");endpoint.searchParams.set("q",chunk);
-          const response=await fetch(endpoint,{headers:{"user-agent":"Mozilla/5.0","accept":"application/json"}});
-          googleStatus=response.status;
-          if(!response.ok)throw new Error("Google Translate HTTP "+response.status);
-          const result=await response.json().catch(()=>null);
-          const translated=Array.isArray(result?.[0])?result[0].map(segment=>segment?.[0]||"").join("").trim():"";
-          if(!translated)throw new Error("Google Translate returned an empty result");
-          translatedParts.push(translated);
-        }
-        return json({translated:translatedParts.join(" ").trim(),target,source,provider:"google"});
-      }catch(error){googleError=String(error?.message||error);}
-
-      console.warn("All translation providers unavailable",{myMemoryError,libreError,googleError});
-      return json({
-        error:"translation_unavailable",
-        message:"All automatic translation providers are temporarily unavailable.",
-        google_status:googleStatus,
-        provider_errors:{mymemory:myMemoryError,libretranslate:libreError,google:googleError}
-      },502);
+      return json({error:"translation_unavailable",message:"선택한 번역 서비스와 대체 서비스가 번역을 완료하지 못했습니다.",provider_errors:providerErrors},502);
     }
 
     if (path === "/api/admin/yupoo/import" && request.method === "POST") {
@@ -626,7 +566,7 @@ async function handleShopRequest(request, env) {
       if(!String(names[locale]||"").trim()&&String(input.name||"").trim()){names[locale]=String(input.name).trim().slice(0,10000);updated.name=true;}
       if(!String(summaries[locale]||"").trim()&&String(input.summary||"").trim()){summaries[locale]=String(input.summary).trim().slice(0,10000);updated.summary=true;}
       const sourceDescription=String(descriptions.ko||product.description_html||"");
-      if(!String(descriptions[locale]||"").trim()&&String(input.description_html||"").trim()&&sourceDescription){descriptions[locale]=sanitizeRichHtml(input.description_html);updated.description=true;}
+      if((!String(descriptions[locale]||"").trim()||body.force_description===true)&&String(input.description_html||"").trim()&&sourceDescription){descriptions[locale]=sanitizeRichHtml(input.description_html);updated.description=true;}
       if(updated.name||updated.summary||updated.description)statements.push(env.DB.prepare("UPDATE products SET name_i18n_json=?,summary_i18n_json=?,description_i18n_json=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(JSON.stringify(normalizeI18n(names)),JSON.stringify(normalizeI18n(summaries)),JSON.stringify(normalizeDescriptionI18n(descriptions,product.description_html)),id));
       const optionRows=await env.DB.prepare("SELECT id,name_i18n_json FROM product_options WHERE product_id=?").bind(id).all();
       const valueRows=await env.DB.prepare("SELECT ov.id,ov.option_id,ov.value_i18n_json FROM option_values ov JOIN product_options po ON po.id=ov.option_id WHERE po.product_id=?").bind(id).all();
