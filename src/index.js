@@ -263,27 +263,30 @@ async function handleShopRequest(request, env) {
       const target=String(body.target||"");
       const input=String(body.text||"").trim().slice(0,5000);
       const requested=String(body.provider||"auto").toLowerCase();
-      const allowed=["auto","cloudflare","google","deepl","mymemory","libretranslate"];
+      const allowed=["auto","cloudflare","cloudflare-sealion","google-cloud","google","deepl","mymemory","libretranslate"];
       if(!input||!SUPPORTED_LOCALES.includes(target)||target===source||!allowed.includes(requested))return json({error:"invalid_translation_request"},400);
       const aiNames={ko:"korean",en:"english",th:"thai",vi:"vietnamese",zh:"chinese"};
       const deeplCodes={ko:"KO",en:"EN",th:"TH",vi:"VI",zh:"ZH"};
       const isGood=(value,sourceText)=>{
-        const s=String(value||"").replace(/\s+/g," ").trim();
-        if(!s||s.length<Math.min(3,String(sourceText||"").length*.12))return false;
-        const compact=s.replace(/[^\p{L}\p{N}]/gu,"");if(/([\p{L}\p{N}]{8,60})\1{2,}/u.test(compact))return false;
+        const s=String(value||"").replace(/<[^>]*>/g," ").replace(/&nbsp;/gi," ").replace(/\s+/g," ").trim();
+        if(!s||s.length<Math.min(2,String(sourceText||"").length*.08))return false;
+        const compact=s.replace(/[^\p{L}\p{N}]/gu,""),sourceCompact=String(sourceText||"").replace(/[^\p{L}\p{N}]/gu,"");
+        const repeat=/([\p{L}\p{N}]{10,50})\1{2,}/u.exec(compact);
+        if(repeat&&repeat[0].length>36&&!sourceCompact.includes(repeat[1]))return false;
         const letters=(s.match(/[\p{L}]/gu)||[]).length;
-        if(target==="th"&&letters>18&&(s.match(/[\u0E00-\u0E7F]/g)||[]).length<Math.max(3,letters*.12))return false;
-        if(target==="zh"&&letters>12&&(s.match(/[\u3400-\u9FFF]/g)||[]).length<Math.max(2,letters*.12))return false;
-        if(target==="vi"&&(s.match(/[\uAC00-\uD7AF]/g)||[]).length>Math.max(3,letters*.15))return false;
+        if(target==="th"&&letters>=28&&(s.match(/[\u0E00-\u0E7F]/g)||[]).length<Math.max(4,letters*.08))return false;
+        if(target==="zh"&&letters>=24&&(s.match(/[\u3400-\u9FFF]/g)||[]).length<Math.max(3,letters*.08))return false;
+        if(target==="vi"&&letters>=30&&(s.match(/[\uAC00-\uD7AF]/g)||[]).length>Math.max(8,letters*.3))return false;
         return true;
       };
       const chunks=[];let remaining=input;
       while(remaining.length>450){let cut=remaining.lastIndexOf(" ",450);if(cut<180)cut=450;chunks.push(remaining.slice(0,cut));remaining=remaining.slice(cut);}
       if(remaining)chunks.push(remaining);
-      const providerErrors={};const order=requested==="auto"?["cloudflare","google","deepl","mymemory","libretranslate"]:[requested,...["cloudflare","google","deepl","mymemory","libretranslate"].filter(x=>x!==requested)];
+      const providerErrors={};const autoOrder=["cloudflare","cloudflare-sealion","google-cloud","deepl","google"];const order=requested==="auto"?autoOrder:[requested,...autoOrder.filter(x=>x!==requested),...["mymemory","libretranslate"].filter(x=>x!==requested)];
       for(const provider of order){
+        if(provider==="google-cloud"&&!env.GOOGLE_TRANSLATE_API_KEY){providerErrors["google-cloud"]="GOOGLE_TRANSLATE_API_KEY not configured";continue;}
         if(provider==="deepl"&&!env.DEEPL_AUTH_KEY){providerErrors.deepl="DEEPL_AUTH_KEY not configured";continue;}
-        if(provider==="cloudflare"&&(!env.AI||typeof env.AI.run!=="function")){providerErrors.cloudflare="Workers AI binding unavailable";continue;}
+        if((provider==="cloudflare"||provider==="cloudflare-sealion")&&(!env.AI||typeof env.AI.run!=="function")){providerErrors.cloudflare="Workers AI binding unavailable";continue;}
         try{
           const translatedParts=[];
           for(const chunk of chunks){
@@ -292,6 +295,17 @@ async function handleShopRequest(request, env) {
               let last="";
               for(let attempt=0;attempt<2;attempt++){try{const result=await env.AI.run("@cf/meta/m2m100-1.2b",{text:chunk,source_lang:aiNames[source]||source,target_lang:aiNames[target]||target});translated=String(result?.translated_text||result?.translation||"").trim();if(!translated)throw Error("Workers AI empty response");break;}catch(e){last=String(e?.message||e);if(attempt===0)await new Promise(resolve=>setTimeout(resolve,700));}}
               if(!translated)throw Error(last||"Workers AI unavailable");
+            }else if(provider==="cloudflare-sealion"){
+              const languageNames={ko:"Korean",en:"English",th:"Thai",vi:"Vietnamese",zh:"Simplified Chinese"};
+              const result=await env.AI.run("@cf/aisingapore/gemma-sea-lion-v4-27b-it",{messages:[
+                {role:"system",content:"You are a professional ecommerce translator. Translate faithfully from "+languageNames[source]+" into "+languageNames[target]+". Preserve product names, brands, model numbers, HTML entities and punctuation. Do not summarize, add facts, repeat phrases, or explain. Return only translated text."},
+                {role:"user",content:chunk}
+              ],max_tokens:1200,temperature:0.1,frequency_penalty:0.5,repetition_penalty:1.1});
+              translated=String(result.response||result.choices&&result.choices[0]&&result.choices[0].message&&result.choices[0].message.content||result.result&&result.result.response||"").trim().replace(/^\x60\x60\x60(?:text)?\s*/i,"").replace(/\s*\x60\x60\x60$/,"").replace(/^(?:translation|번역|แปล|bản dịch)\s*:\s*/i,"");
+            }else if(provider==="google-cloud"){
+              const response=await fetch("https://translation.googleapis.com/language/translate/v2?key="+encodeURIComponent(env.GOOGLE_TRANSLATE_API_KEY),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({q:chunk,source:source,target:target,format:"text"})});
+              if(!response.ok)throw Error("Google Cloud Translation HTTP "+response.status);
+              const result=await response.json().catch(()=>null);translated=String(result&&result.data&&result.data.translations&&result.data.translations[0]&&result.data.translations[0].translatedText||"").trim();
             }else if(provider==="google"){
               const endpoint=new URL("https://translate.googleapis.com/translate_a/single");endpoint.searchParams.set("client","gtx");endpoint.searchParams.set("sl",source);endpoint.searchParams.set("tl",target);endpoint.searchParams.set("dt","t");endpoint.searchParams.set("q",chunk);
               const response=await fetch(endpoint,{headers:{"user-agent":"Mozilla/5.0","accept":"application/json"}});if(!response.ok)throw Error("Google Translate HTTP "+response.status);const result=await response.json().catch(()=>null);translated=Array.isArray(result?.[0])?result[0].map(segment=>segment?.[0]||"").join("").trim():"";
