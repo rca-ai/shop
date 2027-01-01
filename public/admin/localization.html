@@ -24,7 +24,8 @@ function suspiciousTranslation(value,lang){
  if(s.length<18)return false;
  const letters=(s.match(/[\p{L}]/gu)||[]).length;
  if(letters>30&&s.length>letters*5.5)return true;
- const compact=s.replace(/[^\\p{L}\\p{N}]/gu,"");if(/([\\p{L}\\p{N}]{8,60})\\1{2,}/u.test(compact))return true;\n if(lang==="th"&&letters>18){const count=(s.match(/[\u0E00-\u0E7F]/g)||[]).length;if(count<Math.max(3,letters*.12))return true;}
+ const compact=s.replace(/[^\p{L}\p{N}]/gu,"");if(/([\p{L}\p{N}]{8,60})\1{2,}/u.test(compact))return true;
+ if(lang==="th"&&letters>18){const count=(s.match(/[\u0E00-\u0E7F]/g)||[]).length;if(count<Math.max(3,letters*.12))return true;}
  if(lang==="zh"&&letters>12){const count=(s.match(/[\u3400-\u9FFF]/g)||[]).length;if(count<Math.max(2,letters*.12))return true;}
  if(lang==="vi"&&/[\uAC00-\uD7AF]/.test(s))return true;
  return false;
