@@ -912,6 +912,8 @@ async function handleShopRequest(request, env) {
       const rateRow=await env.DB.prepare("SELECT value FROM shop_settings WHERE key='storefront_currency_settings' LIMIT 1").first();const markup=Math.max(50,Math.min(200,Number(parseJsonObject(rateRow?.value)?.markup_percent)||100));const baseRates={CNY:1,KRW:200,USD:0.14,THB:5,VND:3600};const rates=Object.fromEntries(Object.entries(baseRates).map(([code,rate])=>[code,rate*markup/100]));
       const customer=body.customer&&typeof body.customer==="object"?body.customer:{};
       const email=String(customer.email||"").trim().toLowerCase();
+      const orderPassword=String(customer.order_password||"");
+      if(orderPassword.length<6||orderPassword.length>128)return json({error:"order_password_length"},400);
       const name=String(customer.name||"").trim().slice(0,160);
       const phone=String(customer.phone||"").trim().slice(0,80);
       const postalCode=String(customer.postal_code||"").trim().slice(0,40);
@@ -951,7 +953,7 @@ async function handleShopRequest(request, env) {
       }
       const orderId=crypto.randomUUID();
       const orderNumber="SHOP-"+new Date().toISOString().slice(0,10).replaceAll("-","")+"-"+crypto.randomUUID().slice(0,8).toUpperCase();
-      const customerSnapshot={name,email,phone,postal_code:postalCode,country,address,additional};
+      const customerSnapshot={name,email,phone,postal_code:postalCode,country,address,additional,order_password_hash:await hashPassword(orderPassword)};
       const sessionCustomer=await getCustomer(request,env);
       let referralAgentId=null,referralCode=null,referralDiscount=0,referralCommission=0,referralDiscountCny=0;
       const enteredCode=String(body.referral_code||"").trim().toUpperCase();
