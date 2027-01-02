@@ -920,7 +920,10 @@ async function handleShopRequest(request, env) {
       const country=String(customer.country||"").trim().slice(0,100);
       const address=String(customer.address||"").trim().slice(0,1000);
       const additional=String(customer.additional||"").trim().slice(0,1000);
-      if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!name||!phone||!postalCode||!address)return json({error:"customer_details_required"},400);
+      const addressImage=String(customer.address_image_data_url||"");
+      const validAddressImage=/^data:image\\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(addressImage)&&addressImage.length<=700000;
+      if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!name||!phone||!postalCode||(!address&&!validAddressImage))return json({error:"customer_details_required"},400);
+      if(addressImage&&!validAddressImage)return json({error:"invalid_address_image"},400);
       const items=Array.isArray(body.items)?body.items.slice(0,20):[];
       if(!items.length)return json({error:"items_required"},400);
       const orderLines=[];let subtotal=0;
@@ -953,7 +956,7 @@ async function handleShopRequest(request, env) {
       }
       const orderId=crypto.randomUUID();
       const orderNumber="SHOP-"+new Date().toISOString().slice(0,10).replaceAll("-","")+"-"+crypto.randomUUID().slice(0,8).toUpperCase();
-      const customerSnapshot={name,email,phone,postal_code:postalCode,country,address,additional,order_password_hash:await hashPassword(orderPassword)};
+      const customerSnapshot={name,email,phone,postal_code:postalCode,country,address,address_image_data_url:validAddressImage?addressImage:null,additional,order_password_hash:await hashPassword(orderPassword)};
       const sessionCustomer=await getCustomer(request,env);
       let referralAgentId=null,referralCode=null,referralDiscount=0,referralCommission=0,referralDiscountCny=0;
       const enteredCode=String(body.referral_code||"").trim().toUpperCase();
