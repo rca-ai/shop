@@ -922,7 +922,7 @@ async function handleShopRequest(request, env) {
       const additional=String(customer.additional||"").trim().slice(0,1000);
       const addressImage=String(customer.address_image_data_url||"");
       const validAddressImage=addressImage.startsWith('data:image/jpeg;base64,')&&/^[A-Za-z0-9+/=]+$/.test(addressImage.slice(23))&&addressImage.length<=700000;
-      if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!name||!phone||!postalCode||(!address&&!validAddressImage))return json({error:"customer_details_required"},400);
+      if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!name||!phone||(!postalCode&&!validAddressImage)||(!address&&!validAddressImage))return json({error:"customer_details_required"},400);
       if(addressImage&&!validAddressImage)return json({error:"invalid_address_image"},400);
       const items=Array.isArray(body.items)?body.items.slice(0,20):[];
       if(!items.length)return json({error:"items_required"},400);
