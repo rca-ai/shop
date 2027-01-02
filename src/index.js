@@ -918,7 +918,7 @@ async function handleShopRequest(request, env) {
       const country=String(customer.country||"").trim().slice(0,100);
       const address=String(customer.address||"").trim().slice(0,1000);
       const additional=String(customer.additional||"").trim().slice(0,1000);
-      if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!name||!phone||!postalCode||!country||!address)return json({error:"customer_details_required"},400);
+      if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!name||!phone||!postalCode||!address)return json({error:"customer_details_required"},400);
       const items=Array.isArray(body.items)?body.items.slice(0,20):[];
       if(!items.length)return json({error:"items_required"},400);
       const orderLines=[];let subtotal=0;
